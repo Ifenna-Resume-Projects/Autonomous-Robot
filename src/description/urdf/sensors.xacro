@@ -1,0 +1,123 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ===== LIDAR: spinning laser that measures distances in a flat slice ===== -->
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser_link"/>
+    <origin xyz="0.135 0 0.045"/> <!-- front bumper, 0.12 m above floor -->
+  </joint>
+  <link name="laser_link">
+    <visual>
+      <geometry><cylinder radius="0.035" length="0.04"/></geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="0.035" length="0.04"/></geometry>
+    </collision>
+    <xacro:cylinder_inertial mass="0.15" radius="0.035" length="0.04">
+      <origin xyz="0 0 0"/>
+    </xacro:cylinder_inertial>
+  </link>
+  <!-- Tells Gazebo to simulate a real sensor on this part -->
+  <gazebo reference="laser_link">
+    <sensor name="lidar" type="gpu_lidar">
+      <topic>scan</topic>                    <!-- where data is sent -->
+      <gz_frame_id>laser_link</gz_frame_id>  <!-- part the data is measured from -->
+      <update_rate>10</update_rate>          <!-- scans per second -->
+      <always_on>true</always_on>
+      <visualize>true</visualize>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>720</samples>           <!-- beams per turn -->
+            <min_angle>-3.14159</min_angle>  <!-- -pi to pi = full circle -->
+            <max_angle>3.14159</max_angle>
+          </horizontal>
+        </scan>
+        <range><min>0.12</min><max>12.0</max></range> <!-- metres -->
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <!-- ===== MAST: pole that holds the camera up ===== -->
+  <joint name="mast_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="mast_link"/>
+    <origin xyz="0.05 0 0.20625"/> <!-- middle of the pole -->
+  </joint>
+  <link name="mast_link">
+    <visual>
+      <geometry><cylinder radius="0.01" length="0.3125"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="0.01" length="0.3125"/></geometry>
+    </collision>
+    <xacro:cylinder_inertial mass="0.2" radius="0.01" length="0.3125">
+      <origin xyz="0 0 0"/>
+    </xacro:cylinder_inertial>
+  </link>
+
+  <!-- ===== CAMERA: colour image plus depth ===== -->
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+    <!-- 0.45 m above floor; positive pitch 0.10 rad tips it downward -->
+    <origin xyz="0.05 0 0.375" rpy="0 0.10 0"/>
+  </joint>
+  <link name="camera_link">
+    <visual>
+      <geometry><box size="0.025 0.09 0.025"/></geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.025 0.09 0.025"/></geometry>
+    </collision>
+    <xacro:box_inertial mass="0.1" x="0.025" y="0.09" z="0.025">
+      <origin xyz="0 0 0"/>
+    </xacro:box_inertial>
+  </link>
+  <!-- "Optical" frame: image software expects z forward, x right, y down -->
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_depth_optical_frame"/>
+    <origin rpy="${-pi/2} 0 ${-pi/2}"/>
+  </joint>
+  <link name="camera_depth_optical_frame"/>
+  <gazebo reference="camera_link">
+    <sensor name="camera" type="rgbd_camera">
+      <topic>camera</topic>
+      <!-- Gazebo's point cloud uses x forward; verify alignment in commit 3 -->
+      <gz_frame_id>camera_link</gz_frame_id>
+      <update_rate>15</update_rate>
+      <always_on>true</always_on>
+      <camera>
+        <horizontal_fov>1.518</horizontal_fov> <!-- 87 degrees in radians -->
+        <image><width>640</width><height>480</height></image>
+        <clip><near>0.3</near><far>5.0</far></clip> <!-- visible depth range -->
+      </camera>
+    </sensor>
+  </gazebo>
+
+  <!-- ===== IMU: measures acceleration and turning rate ===== -->
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0"/> <!-- at the turning centre -->
+  </joint>
+  <link name="imu_link">
+    <xacro:box_inertial mass="0.02" x="0.02" y="0.02" z="0.01">
+      <origin xyz="0 0 0"/>
+    </xacro:box_inertial>
+  </link>
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <topic>imu</topic>
+      <gz_frame_id>imu_link</gz_frame_id>
+      <update_rate>100</update_rate>
+      <always_on>true</always_on>
+    </sensor>
+  </gazebo>
+
+</robot>

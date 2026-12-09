@@ -1,0 +1,111 @@
+<?xml version="1.0"?>
+<!-- Main file: builds the body and pulls in the other files -->
+<robot name="robot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:include filename="inertial_macros.xacro"/>
+
+  <!-- Named values, in metres and kg. x = forward, y = left, z = up -->
+  <xacro:property name="wheel_radius" value="0.075"/>
+  <xacro:property name="wheel_width"  value="0.04"/>
+  <xacro:property name="wheel_mass"   value="0.5"/>
+  <xacro:property name="body_length"  value="0.40"/>
+  <xacro:property name="body_width"   value="0.30"/>
+  <xacro:property name="body_height"  value="0.10"/>
+  <xacro:property name="body_mass"    value="5.0"/>
+  <!-- Body is shifted back, so its weight sits between wheels and caster -->
+  <xacro:property name="body_offset_x" value="-0.10"/>
+  <!-- Distance between wheel centres: wheels sit just outside the body -->
+  <xacro:property name="wheel_separation" value="${body_width + wheel_width}"/>
+  <!-- Caster fills the gap between the body's underside and the floor -->
+  <xacro:property name="caster_radius" value="${(wheel_radius - body_height/2)/2}"/>
+
+  <!-- Colours (red, green, blue, opacity) -->
+  <material name="blue"><color rgba="0.1 0.3 0.8 1"/></material>
+  <material name="black"><color rgba="0.05 0.05 0.05 1"/></material>
+  <material name="grey"><color rgba="0.5 0.5 0.5 1"/></material>
+
+  <!-- A "link" is a solid part. This empty one marks the floor point -->
+  <link name="base_footprint"/>
+
+  <!-- A "joint" attaches a child to a parent. "fixed" = cannot move -->
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_radius}" rpy="0 0 0"/> <!-- up to axle height -->
+  </joint>
+
+  <!-- Main body. base_link itself sits midway between the two wheels -->
+  <link name="base_link">
+    <visual> <!-- appearance -->
+      <origin xyz="${body_offset_x} 0 0"/>
+      <geometry><box size="${body_length} ${body_width} ${body_height}"/></geometry>
+      <material name="blue"/>
+    </visual>
+    <collision> <!-- solid shape used for bumping into things -->
+      <origin xyz="${body_offset_x} 0 0"/>
+      <geometry><box size="${body_length} ${body_width} ${body_height}"/></geometry>
+    </collision>
+    <xacro:box_inertial mass="${body_mass}" x="${body_length}"
+                        y="${body_width}" z="${body_height}">
+      <origin xyz="${body_offset_x} 0 0"/>
+    </xacro:box_inertial>
+  </link>
+
+  <!-- One wheel recipe, used twice. side = name, y_sign = +1 left, -1 right -->
+  <xacro:macro name="wheel" params="side y_sign">
+    <!-- "continuous" = spins without limit -->
+    <joint name="${side}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${side}_wheel_link"/>
+      <origin xyz="0 ${y_sign*wheel_separation/2} 0"/>
+      <axis xyz="0 1 0"/> <!-- spin around the sideways axis -->
+    </joint>
+    <link name="${side}_wheel_link">
+      <!-- Cylinders start upright, so roll them 90 degrees (pi/2) -->
+      <visual>
+        <origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <material name="black"/>
+      </visual>
+      <collision>
+        <origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+      </collision>
+      <xacro:cylinder_inertial mass="${wheel_mass}" radius="${wheel_radius}"
+                               length="${wheel_width}">
+        <origin rpy="${pi/2} 0 0"/>
+      </xacro:cylinder_inertial>
+    </link>
+  </xacro:macro>
+
+  <xacro:wheel side="left"  y_sign="1"/>
+  <xacro:wheel side="right" y_sign="-1"/>
+
+  <!-- Caster: a slippery support ball at the back -->
+  <joint name="caster_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="caster_link"/>
+    <origin xyz="-0.25 0 ${-(wheel_radius - caster_radius)}"/> <!-- touches floor -->
+  </joint>
+  <link name="caster_link">
+    <visual>
+      <geometry><sphere radius="${caster_radius}"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision>
+      <geometry><sphere radius="${caster_radius}"/></geometry>
+    </collision>
+    <xacro:sphere_inertial mass="0.1" radius="${caster_radius}">
+      <origin xyz="0 0 0"/>
+    </xacro:sphere_inertial>
+  </link>
+  <!-- Almost no friction, so it slides instead of dragging -->
+  <gazebo reference="caster_link">
+    <mu1>0.001</mu1>
+    <mu2>0.001</mu2>
+  </gazebo>
+
+  <xacro:include filename="sensors.xacro"/>
+  <xacro:include filename="gazebo_control.xacro"/>
+
+</robot>

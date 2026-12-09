@@ -1,0 +1,22 @@
+Panels:
+  - Class: rviz_common/Displays        # left-hand settings panel
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: base_footprint        # everything is drawn relative to this
+  Displays:
+    - Class: rviz_default_plugins/Grid        # floor grid
+      Name: Grid
+      Enabled: true
+    - Class: rviz_default_plugins/RobotModel  # the robot's shapes
+      Name: RobotModel
+      Enabled: true
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local    # receive it even if sent earlier
+    - Class: rviz_default_plugins/TF          # arrows showing each part's axes
+      Name: TF
+      Enabled: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit       # drag to rotate the camera

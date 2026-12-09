@@ -13,7 +13,7 @@ This is beneficial because it ensures that the package is consistently built as 
 ## Declaring core dependencies in package.xml
 Below were added in each package.xml to include the dependencies that each package would need in the build, export and runtime stages
 
-'''bash
+"""bash
   <depend>rclcpp</depend>
   <depend>rclcpp_components</depend>
   <depend>sensor_msgs</depend>
@@ -21,13 +21,13 @@ Below were added in each package.xml to include the dependencies that each packa
   <depend>nav_msgs</depend>
   <depend>tf2</depend>
   <depend>tf2_ros</depend>
-  '''
+  """
 
 ## Additional CMakeLists Requirements
 When a package is built, I want to copy certain folders into its installed location. Ros2 tools such as `ros2 launch` look in the `install` folder, not the source folder, so files that are not installed can not be found there
 
-'''cpp
+"""cpp
 install(DIRECTORY launch config
   DESTINATION share/${PROJECT_NAME}
 )
-'''
+"""
