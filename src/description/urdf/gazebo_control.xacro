@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <gazebo>
+    <!-- Differential drive: turns "go forward / turn" into two wheel speeds -->
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <wheel_separation>${wheel_separation}</wheel_separation>
+      <wheel_radius>${wheel_radius}</wheel_radius>
+      <topic>cmd_vel</topic>          <!-- speed commands come in here -->
+      <odom_topic>odom</odom_topic>   <!-- estimated position goes out here -->
+      <tf_topic>tf</tf_topic>
+      <frame_id>odom</frame_id>       <!-- starting reference point -->
+      <child_frame_id>base_footprint</child_frame_id> <!-- the moving robot -->
+      <odom_publish_frequency>30</odom_publish_frequency>
+    </plugin>
+
+    <!-- Reports wheel angles so ROS can show them turning -->
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <topic>joint_states</topic>
+    </plugin>
+  </gazebo>
+</robot>
