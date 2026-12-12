@@ -14,14 +14,17 @@ rather than relying only on YAML and stock launch files.
 ## Status
 - [x] Commit 1: workspace and package skeletons
 - [x] Commit 2: URDF/Xacro with sensors
-- [x] Commit 3: Gazebo world + bridge + sim launch (branch `feat/bringup-gazebo-sim`)
-- [ ] Commit 4: PointCloud2 filter composable node
-- [ ] Commit 5: EKF (wheel odom + IMU)
-- [ ] Commit 6: slam_toolbox
-- [ ] Commit 7: Nav2 with 2D + 3D local costmap
-- [ ] Commit 8: C++ patrol manager (NavigateToPose client)
-- [ ] Commit 9: custom BT condition node
-- [ ] Commit 10: GTest + launch_testing
+- [x] Commit 3: Gazebo world + bridge + sim launch (PR #44)
+- [x] Commit 4: PointCloud2 filter composable node (PR #45)
+- [x] Commit 5: EKF (wheel odom + IMU) (PR #46)
+- [x] Commit 6: slam_toolbox (PR #47)
+- [x] Commit 7: Nav2 with 2D + 3D local costmap (PR #48)
+- [x] Commit 8: C++ patrol manager (NavigateToPose client) (PR #49)
+- [x] Commit 9: custom BT condition node (PR #50)
+- [x] Commit 10: GTest + launch_testing (PR #51)
+
+How each milestone was built and verified, and what to improve next, is in
+[SYSTEM_GUIDE.md](SYSTEM_GUIDE.md).
 
 ## Decisions that differ from the original plan
 | Topic | Original plan | This repo | Why |
@@ -32,9 +35,17 @@ rather than relying only on YAML and stock launch files.
 | Bridged topics | 7 topics | + `/joint_states` | robot_state_publisher needs joint states for wheel TFs |
 | Odom child frame | `base_link` | `base_footprint` | `base_link` already has `base_footprint` as parent; a TF frame can have only one parent |
 | EKF `base_link_frame` (commit 5) | `base_link` | `base_footprint` | Same reason as above |
+| `/tf` bridge (commit 5) | bridged | not bridged | The EKF is the only publisher of odom -> base_footprint |
+| Filter `target_frame` (commit 4) | `base_link` | `base_footprint` | `base_link` is 0.075 m up, so `min_z` 0.05 there would cut obstacles below 0.125 m |
+| EKF inputs (commit 5) | odom vx, vy, yaw rate; IMU yaw, yaw rate, ax | odom vx, vy; IMU yaw rate, ax | Gazebo reports zero covariance: IMU yaw is ground truth, and odom yaw rate would drown out the gyro |
+| LiDAR minimum range (commit 6) | 0.12 m | 0.30 m | The laser saw the robot's own wheels (up to 0.25 m away) and SLAM mapped them |
+| Global costmap (commit 7) | static + inflation | static + VoxelLayer + inflation | Lets the planner route around obstacles not in the static map (the table top) |
+| slam_toolbox activation (commit 7) | launch events | Nav2 lifecycle_manager | The activate event was missed at full-system start-up |
+| BT guard `min_distance` (commit 9) | 0.35 m | 0.40 m | With a 0.30 m LiDAR minimum, 0.35 leaves a 5 cm detection band |
 
-Known issues to check: the robot's own body partly blocks the 360° LiDAR, and
-the camera point cloud frame may need correcting.
+Known issues from commit 2, both resolved: the LiDAR self-hits (fixed by the
+0.30 m minimum range) and the camera point cloud frame (`camera_link` with
+`gz_frame_id`, verified in commits 3 and 4).
 
 ---
 
