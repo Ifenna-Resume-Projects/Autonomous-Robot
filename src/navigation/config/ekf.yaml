@@ -1,0 +1,43 @@
+# robot_localization EKF: fuses wheel odometry and the IMU into one smooth
+# odom -> base_footprint estimate. It is the ONLY publisher of that transform
+# (the /tf bridge from Gazebo's diff-drive plugin is removed in gz_bridge.yaml).
+#
+# Each *_config list has 15 booleans saying which values to use, in this order:
+#   [x,     y,      z,
+#    roll,  pitch,  yaw,
+#    vx,    vy,     vz,
+#    vroll, vpitch, vyaw,
+#    ax,    ay,     az]
+ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0              # filter output rate (Hz)
+    sensor_timeout: 0.1          # predict-only if no data for this long (s)
+    two_d_mode: true             # ground robot: ignore z, roll, pitch
+    publish_tf: true             # broadcast odom -> base_footprint
+    print_diagnostics: true
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint   # odom's child in this robot's TF tree
+    world_frame: odom                 # estimate in the continuous odom frame
+
+    # Wheel odometry: trust its forward/sideways speed. Its yaw rate is NOT
+    # fused: Gazebo reports zero covariance, which would drown out the gyro.
+    odom0: /odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom0_queue_size: 10
+
+    # IMU: gyro yaw rate and forward acceleration. Absolute yaw is NOT fused:
+    # Gazebo's IMU orientation is noiseless ground truth with zero covariance.
+    imu0: /imu
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  true,  false, false]
+    imu0_queue_size: 20
+    imu0_remove_gravitational_acceleration: true

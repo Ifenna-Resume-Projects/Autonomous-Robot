@@ -28,12 +28,9 @@
   gz_type_name: "gz.msgs.Odometry"
   direction: GZ_TO_ROS
 
-# TF: the odom -> base_footprint transform published by the diff-drive plugin
-- ros_topic_name: "/tf"
-  gz_topic_name: "/tf"
-  ros_type_name: "tf2_msgs/msg/TFMessage"
-  gz_type_name: "gz.msgs.Pose_V"
-  direction: GZ_TO_ROS
+# TF: NOT bridged. The diff-drive plugin publishes odom -> base_footprint on
+# Gazebo's /tf, but the EKF (robot_localization) is now the only publisher of
+# that transform. Bridging both would give base_footprint two competing parents.
 
 # Wheel angles. NOT in the original plan, but robot_state_publisher needs
 # them to know where the wheels are pointing.
