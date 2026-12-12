@@ -1,21 +1,30 @@
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, PathJoinSubstitution
+from launch.substitutions import (Command, LaunchConfiguration,
+                                  PathJoinSubstitution, PythonExpression)
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
-    # Find the installed folders of the two packages we need files from
+    # Find the installed folders of the packages we need files from
     bringup = FindPackageShare('bringup')
     description = FindPackageShare('description')
+    navigation = FindPackageShare('navigation')
 
     # Build the paths to each file
     world_file = PathJoinSubstitution([bringup, 'worlds', 'obstacle_course.sdf'])
     bridge_file = PathJoinSubstitution([bringup, 'config', 'gz_bridge.yaml'])
     xacro_file = PathJoinSubstitution([description, 'urdf', 'urdf.xacro'])
+    ekf_file = PathJoinSubstitution([navigation, 'config', 'ekf.yaml'])
+
+    # headless:=true runs Gazebo without a window (server only). The sensors
+    # still render off-screen, so the LiDAR and camera keep working.
+    headless = LaunchConfiguration('headless')
+    headless_flags = PythonExpression(
+        ["'-s --headless-rendering ' if '", headless, "' == 'true' else ''"])
 
     # Run xacro to turn the robot file into plain URDF text
     robot_description = ParameterValue(
@@ -27,7 +36,7 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([FindPackageShare('ros_gz_sim'),
                                   'launch', 'gz_sim.launch.py'])),
-        launch_arguments={'gz_args': ['-r ', world_file]}.items(),
+        launch_arguments={'gz_args': ['-r ', headless_flags, world_file]}.items(),
     )
 
     # 2. Publish the robot's TF tree. use_sim_time makes it follow
@@ -60,9 +69,22 @@ def generate_launch_description():
         output='screen',
     )
 
+    # 5. EKF: fuses /odom and /imu, publishes /odometry/filtered and is the
+    #    only broadcaster of the odom -> base_footprint transform.
+    ekf = Node(
+        package='robot_localization',
+        executable='ekf_node',
+        name='ekf_filter_node',
+        parameters=[ekf_file, {'use_sim_time': True}],
+        output='screen',
+    )
+
     return LaunchDescription([
+        DeclareLaunchArgument('headless', default_value='false',
+                              description='Run Gazebo without its window'),
         gazebo,
         robot_state_publisher,
         spawn_robot,
         bridge,
+        ekf,
     ])

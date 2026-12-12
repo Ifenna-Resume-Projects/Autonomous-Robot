@@ -117,6 +117,20 @@
       <gz_frame_id>imu_link</gz_frame_id>
       <update_rate>100</update_rate>
       <always_on>true</always_on>
+      <!-- Gaussian noise, roughly a low-cost MEMS IMU. Without noise Gazebo
+           reports zero covariance, which the EKF would treat as a perfect sensor. -->
+      <imu>
+        <angular_velocity> <!-- rad/s -->
+          <x><noise type="gaussian"><mean>0</mean><stddev>2e-3</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>2e-3</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>2e-3</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration> <!-- m/s^2 -->
+          <x><noise type="gaussian"><mean>0</mean><stddev>1.7e-2</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>1.7e-2</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>1.7e-2</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
     </sensor>
   </gazebo>
 
