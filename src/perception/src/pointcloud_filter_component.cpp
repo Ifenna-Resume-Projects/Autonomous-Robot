@@ -6,7 +6,7 @@
 
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/exceptions.hpp"
-#include "tf2_sensor_msgs/tf2_sensor_msgs.hpp"
+#include "tf2_geometry_msgs/tf2_geometry_msgs.hpp"
 
 namespace perception
 {
@@ -48,8 +48,8 @@ PointCloudFilterComponent::PointCloudFilterComponent(const rclcpp::NodeOptions &
 
 void PointCloudFilterComponent::cloudCallback(sensor_msgs::msg::PointCloud2::ConstSharedPtr msg)
 {
-  // 1. Transform from the cloud's own frame to the target frame, at the
-  //    moment the cloud was captured.
+  // 1. Look up the transform from the cloud's own frame to the target frame,
+  //    at the moment the cloud was captured.
   geometry_msgs::msg::TransformStamped transform;
   try {
     transform = tf_buffer_->lookupTransform(
@@ -62,12 +62,14 @@ void PointCloudFilterComponent::cloudCallback(sensor_msgs::msg::PointCloud2::Con
     return;
   }
 
-  // 2. Apply p' = R * p + t to every point (R from the quaternion, t the offset).
-  sensor_msgs::msg::PointCloud2 cloud;
-  tf2::doTransform(*msg, cloud, transform);
+  // 2. Transform, filter and voxel-downsample in one pass. (Transforming the
+  //    whole cloud first would copy ~10 MB per frame to keep ~0.2% of it.)
+  tf2::Transform to_target;
+  tf2::fromMsg(transform.transform, to_target);
+  auto out = std::make_unique<sensor_msgs::msg::PointCloud2>(
+    filterCloud(*msg, params_, to_target));
 
-  // 3. Filter and voxel-downsample, then publish without copying.
-  auto out = std::make_unique<sensor_msgs::msg::PointCloud2>(filterCloud(cloud, params_));
+  // 3. Publish by handing over ownership, so no copy is needed here either.
   out->header.stamp = msg->header.stamp;
   out->header.frame_id = target_frame_;
   cloud_pub_->publish(std::move(out));
