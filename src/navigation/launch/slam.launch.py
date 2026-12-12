@@ -1,19 +1,21 @@
 """Online asynchronous SLAM with slam_toolbox.
 
-slam_toolbox is a lifecycle node: it starts "unconfigured" and must be told to
-configure, then activate. This file does that automatically:
-  1. as soon as the node starts, emit a CONFIGURE transition;
-  2. when it reaches "inactive" (configure finished), emit ACTIVATE.
+slam_toolbox is a lifecycle node: it starts "unconfigured" and must be
+configured, then activated, before it publishes /map and map -> odom.
+A Nav2 lifecycle_manager does that here (the same way Nav2 starts its own
+servers) and keeps a "bond" with the node so a crash is noticed.
+
+Why not launch events (EmitEvent + OnStateTransition, as slam_toolbox's own
+launch file does)? That relies on launch catching the node's transition event.
+When the whole system starts at once the event can be missed, leaving
+slam_toolbox stuck in "inactive" (seen in testing), and Nav2 then waits
+forever for map -> odom.
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, EmitEvent, LogInfo, RegisterEventHandler
-from launch.events import matches_action
+from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import LifecycleNode
-from launch_ros.event_handlers import OnStateTransition
-from launch_ros.events.lifecycle import ChangeState
+from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
-from lifecycle_msgs.msg import Transition
 
 
 def generate_launch_description():
@@ -23,31 +25,25 @@ def generate_launch_description():
     default_params = PathJoinSubstitution(
         [FindPackageShare('navigation'), 'config', 'mapper_params_online_async.yaml'])
 
-    slam_node = LifecycleNode(
+    slam_node = Node(
         package='slam_toolbox',
         executable='async_slam_toolbox_node',
         name='slam_toolbox',
-        namespace='',
-        parameters=[slam_params_file, {'use_sim_time': use_sim_time}],
+        parameters=[slam_params_file,
+                    {'use_sim_time': use_sim_time,
+                     'use_lifecycle_manager': True}],  # accept the manager's bond
         output='screen',
     )
 
-    # Step 1: configure as soon as the process is up
-    configure = EmitEvent(event=ChangeState(
-        lifecycle_node_matcher=matches_action(slam_node),
-        transition_id=Transition.TRANSITION_CONFIGURE))
-
-    # Step 2: once configuring -> inactive has happened, activate
-    activate = RegisterEventHandler(OnStateTransition(
-        target_lifecycle_node=slam_node,
-        start_state='configuring',
-        goal_state='inactive',
-        entities=[
-            LogInfo(msg='slam_toolbox configured, activating'),
-            EmitEvent(event=ChangeState(
-                lifecycle_node_matcher=matches_action(slam_node),
-                transition_id=Transition.TRANSITION_ACTIVATE)),
-        ]))
+    lifecycle_manager = Node(
+        package='nav2_lifecycle_manager',
+        executable='lifecycle_manager',
+        name='lifecycle_manager_slam',
+        parameters=[{'use_sim_time': use_sim_time,
+                     'autostart': True,
+                     'node_names': ['slam_toolbox']}],
+        output='screen',
+    )
 
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='true',
@@ -55,6 +51,5 @@ def generate_launch_description():
         DeclareLaunchArgument('slam_params_file', default_value=default_params,
                               description='slam_toolbox parameter file'),
         slam_node,
-        configure,
-        activate,
+        lifecycle_manager,
     ])
