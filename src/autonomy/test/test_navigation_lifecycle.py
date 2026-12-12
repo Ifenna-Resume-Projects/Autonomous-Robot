@@ -25,7 +25,8 @@ import pytest
 import rclpy
 
 NAV2_NODES = ['map_server', 'amcl', 'controller_server', 'planner_server',
-              'behavior_server', 'bt_navigator']
+              'behavior_server', 'velocity_smoother', 'collision_monitor',
+              'bt_navigator']
 ACTIVATION_TIMEOUT_S = 90.0
 
 

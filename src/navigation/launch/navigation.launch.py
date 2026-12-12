@@ -4,8 +4,8 @@ Nav2 for the obstacle-course robot.
 - slam:=false (default): localise on the saved map with map_server + AMCL
 - slam:=true: build the map live with slam_toolbox (slam.launch.py)
 
-Then the navigation servers (planner, controller, behaviours, BT navigator)
-are started and brought to "active" by a lifecycle manager.
+Then the navigation servers (planner, controller, behaviours, velocity smoother,
+collision monitor, BT navigator) are started and brought to "active" by a lifecycle manager.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
@@ -17,7 +17,11 @@ from launch_ros.substitutions import FindPackageShare
 
 # Nodes each lifecycle manager starts, in this order
 LOCALIZATION_NODES = ['map_server', 'amcl']
-NAVIGATION_NODES = ['controller_server', 'planner_server', 'behavior_server', 'bt_navigator']
+NAVIGATION_NODES = ['controller_server', 'planner_server', 'behavior_server',
+                    'velocity_smoother', 'collision_monitor', 'bt_navigator']
+# Everything that drives the robot publishes here; only the collision monitor
+# publishes the real /cmd_vel.
+TO_SMOOTHER = [('cmd_vel', 'cmd_vel_nav')]
 
 
 def generate_launch_description():
@@ -30,9 +34,9 @@ def generate_launch_description():
 
     common = {'use_sim_time': use_sim_time}
 
-    def nav2_node(package, executable, name=None, extra_params=None):
+    def nav2_node(package, executable, name=None, extra_params=None, remappings=None):
         return Node(package=package, executable=executable, name=name or executable,
-                    output='screen',
+                    output='screen', remappings=remappings or [],
                     parameters=[params_file, common] + ([extra_params] if extra_params else []))
 
     # --- Localisation: saved map + AMCL ---
@@ -58,9 +62,12 @@ def generate_launch_description():
 
     # --- Navigation servers ---
     navigation_nodes = [
-        nav2_node('nav2_controller', 'controller_server'),
+        nav2_node('nav2_controller', 'controller_server', remappings=TO_SMOOTHER),
         nav2_node('nav2_planner', 'planner_server'),
-        nav2_node('nav2_behaviors', 'behavior_server'),
+        nav2_node('nav2_behaviors', 'behavior_server', remappings=TO_SMOOTHER),
+        # Safety layer: limit acceleration, then check the sensors for collisions
+        nav2_node('nav2_velocity_smoother', 'velocity_smoother', remappings=TO_SMOOTHER),
+        nav2_node('nav2_collision_monitor', 'collision_monitor'),
         nav2_node('nav2_bt_navigator', 'bt_navigator',
                   extra_params={'default_nav_to_pose_bt_xml': PathJoinSubstitution(
                       [navigation, 'behavior_trees', 'navigate_with_proximity_guard.xml'])}),
