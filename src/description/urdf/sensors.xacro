@@ -35,7 +35,11 @@
             <max_angle>3.14159</max_angle>
           </horizontal>
         </scan>
-        <range><min>0.12</min><max>12.0</max></range> <!-- metres -->
+        <!-- min 0.30 m (plan: 0.12). From the front bumper the laser sees the
+             robot's own wheels up to 0.25 m away, at +/-103..142 degrees.
+             Gazebo does not render anything closer than <min>, so this hides
+             the wheels from /scan and every consumer gets range_min = 0.30. -->
+        <range><min>0.30</min><max>12.0</max></range> <!-- metres -->
       </lidar>
     </sensor>
   </gazebo>
