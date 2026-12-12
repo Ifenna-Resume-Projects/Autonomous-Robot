@@ -35,8 +35,9 @@ both sensors does it know where it can and cannot go.
 The robot can:
 - build a map of the room (SLAM), or localise on a saved map (AMCL);
 - plan and follow paths to goals while avoiding all three obstacle types;
-- patrol a list of waypoints, retrying or skipping blocked ones;
-- stop path following and back away if something appears right in front of it.
+- patrol a list of waypoints, retrying failed ones and skipping occupied ones;
+- stop path following and back away if something appears right in front of it;
+- stop before a collision even if the planner is wrong or a sensor goes silent.
 
 ### Headline results (all measured in the headless simulation)
 
@@ -47,10 +48,13 @@ The robot can:
 | SLAM after a 146 s loop of the room | within **1.4 mm / 0.2°** of ground truth |
 | Camera fusion A/B: table front edge in the costmap | **10/40** cells lethal with LiDAR + camera, **0/40** with LiDAR only |
 | Patrol lap (6 waypoints) | 6/6 reached in 128 s |
-| Blocked waypoint | aborted → retried → skipped; patrol continued |
+| Blocked waypoint | skipped after one attempt; the other 5 of 6 reached |
+| Commanded straight at the table top, bypassing Nav2's planner | stopped 0.24 m away, 3 of 3 runs |
+| Camera data frozen while driving | robot stopped |
+| Whole robot restarted mid-patrol | patrol resumed, 6/6 reached |
 | Ctrl-C during a goal | Nav2 cancelled the goal 20 ms later; robot stopped |
-| Proximity guard | box dropped 0.45 m ahead → guard fired at 0.33 m → backed up → replanned → goal reached |
-| `colcon test` | **99 tests, 0 failures** |
+| Proximity guard | box dropped 0.45 m ahead → guard fired at 0.34 m → backed up → replanned → goal reached |
+| `colcon test`, locally and in CI | **124 tests, 0 failures** |
 
 ---
 
@@ -90,7 +94,7 @@ ros2 launch autonomy autonomy.launch.py max_loops:=1 # one lap
 ### Run the parts on their own
 
 ```bash
-ros2 launch bringup sim.launch.py headless:=true      # Gazebo, bridge, robot_state_publisher, EKF
+ros2 launch bringup sim.launch.py headless:=true      # Gazebo, bridge, robot_state_publisher, EKF, scan self-filter
 ros2 launch perception perception.launch.py           # point cloud filter in a component container
 ros2 launch navigation slam.launch.py                 # slam_toolbox only
 ros2 launch navigation navigation.launch.py slam:=false
@@ -100,7 +104,8 @@ ros2 launch navigation navigation.launch.py slam:=false
 
 ```bash
 ros2 launch bringup robot.launch.py slam:=true
-ros2 run teleop_twist_keyboard teleop_twist_keyboard  # drive around the whole room
+# Drive around the whole room. The remap sends commands through the collision monitor.
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=cmd_vel_nav
 ros2 service call /slam_toolbox/save_map slam_toolbox/srv/SaveMap \
   "{name: {data: '$PWD/src/navigation/maps/obstacle_course'}}"
 ros2 service call /slam_toolbox/serialize_map slam_toolbox/srv/SerializePoseGraph \
@@ -135,10 +140,13 @@ flowchart LR
   DD -- odom, joint_states --> BR
   BR -- /cmd_vel --> DD
 
-  BR -- /scan --> SLAM
-  BR -- /scan --> AMCL
-  BR -- /scan --> CM
-  BR -- /scan --> GUARD
+  BR -- /scan_raw --> SF[ScanSelfFilterComponent<br/>C++]
+  SF -- /scan --> SLAM
+  SF -- /scan --> AMCL
+  SF -- /scan --> CM
+  SF -- /scan --> GUARD
+  SF -- /scan --> COL
+  PF -- /camera/obstacles_filtered --> COL
   BR -- /camera/points --> PF[PointCloudFilterComponent<br/>C++ composable node]
   PF -- /camera/obstacles_filtered --> CM
   BR -- /odom --> EKF[robot_localization EKF]
@@ -162,7 +170,10 @@ flowchart LR
   BT --> PL
   BT --> CT
   BT --> BH
-  CT -- /cmd_vel --> BR
+  CT -- /cmd_vel_nav --> VS[Velocity smoother]
+  BH -- /cmd_vel_nav --> VS
+  VS -- /cmd_vel_smoothed --> COL[Collision monitor]
+  COL -- /cmd_vel --> BR
 ```
 
 SLAM and AMCL are alternatives: `slam:=true` runs slam_toolbox, while
@@ -196,7 +207,7 @@ flowchart TD
 |---|---|---|
 | `description` | URDF/Xacro | Robot model, sensors, Gazebo plugins, `display.launch.py` |
 | `bringup` | Python launch, SDF | Obstacle-course world, bridge config, `sim.launch.py`, `robot.launch.py`, RViz config |
-| `perception` | C++ | `PointCloudFilterComponent` + pure `filterCloud()` function, params, launch, tests |
+| `perception` | C++ | `PointCloudFilterComponent` and `ScanSelfFilterComponent`, each around a pure, unit-tested function; params, launch, tests |
 | `navigation` | YAML, C++ | EKF, SLAM and Nav2 configs; saved map; `IsObstacleTooClose` BT plugin; custom behaviour tree; launch files; tests |
 | `autonomy` | C++ | `MissionManagerNode` patrol manager, waypoints, launch; unit and integration tests |
 
@@ -209,7 +220,7 @@ flowchart TD
 **Robot** (`src/description/urdf/`):
 - Body: 0.40 × 0.30 × 0.10 m; two 0.075 m-radius drive wheels; a low-friction rear caster.
 - Sensors:
-  - 2D LiDAR on the front bumper, 0.12 m above the floor: 360°, 720 beams, 0.30–12 m
+  - 2D LiDAR on the front bumper, 0.12 m above the floor: 360°, 720 beams, 0.12–12 m
   - RGB-D camera on a mast, 0.45 m up and pitched 0.10 rad down: 87° horizontal FOV, 640×480, 0.3–5 m
   - IMU at the turning centre, with Gaussian noise
 - Gazebo plugins: `DiffDrive` turns `/cmd_vel` into wheel speeds and publishes wheel odometry; `JointStatePublisher` reports the wheel angles.
@@ -219,7 +230,7 @@ section 1, with physics at 250 Hz and the sensors rendered by ogre2.
 
 **Bridge** (`src/bringup/config/gz_bridge.yaml`): `ros_gz_bridge` translates
 Gazebo messages into ROS messages:
-- **Gazebo → ROS:** `/clock`, `/odom`, `/joint_states`, `/scan`, `/camera/points` and `/imu`
+- **Gazebo → ROS:** `/clock`, `/odom`, `/joint_states`, `/scan_raw`, `/camera/points` and `/imu`
 - **ROS → Gazebo:** `/cmd_vel`
 - **Not bridged:** `/tf`, so the EKF is the only source of odom → base_footprint.
 
@@ -227,22 +238,38 @@ Gazebo messages into ROS messages:
 one node used the wall clock instead, its timestamps would not match the
 sensors', and TF lookups would fail with "extrapolation" errors.
 
-### 4.2 Perception: the point cloud filter
+### 4.2 Perception
+
+#### The LiDAR self-filter
+
+From the front bumper, the laser sees the robot's own wheels. `perception::ScanSelfFilterComponent`
+(`src/perception/src/scan_self_filter_component.cpp`) reads `/scan_raw` and publishes `/scan` without them.
+
+- Beam i points at **a = angle_min + i · angle_increment**. With the laser at (lx, ly), the
+  reading r lands at **x = lx + r·cos(a), y = ly + r·sin(a)** (polar to Cartesian coordinates).
+- If (x, y) falls inside the robot's outline, the reading becomes **NaN**, meaning "no valid
+  measurement". It must not become infinity, which means "I looked and saw nothing": the
+  costmap would then clear space behind the wheel that the beam never reached.
+- The laser's position comes from TF, once, because it is bolted on.
+
+`sim.launch.py` starts it, so anything that uses the simulator gets a clean `/scan`.
+
+#### The point cloud filter
 
 **Problem:** the camera publishes about 300,000 points per frame at 15 Hz.
 Nav2 would treat the floor as an obstacle, and that many points would slow the costmap.
 
 **Solution:** `perception::PointCloudFilterComponent`
-(`src/perception/src/pointcloud_filter_component.cpp`). For each incoming cloud it does four things:
+(`src/perception/src/pointcloud_filter_component.cpp`). For each incoming cloud it does four things, with steps 2 and 3 in a single pass over the points:
 
 1. **Find the transform.** It looks up the camera-to-`base_footprint` transform *at
    the cloud's timestamp*, waiting at most 50 ms. If that fails, it logs a throttled warning and skips the frame.
-2. **Transform every point.** `tf2::doTransform` applies **p′ = R·p + t** to each point:
+2. **Transform every point.** It applies **p′ = R·p + t** to each point:
    - **R** is the 3×3 rotation built from the transform's quaternion. It undoes the camera's tilt.
    - **t** is the camera's position on the robot.
 
    After this step, z means "height above the floor", whatever the camera's tilt.
-3. **Filter** with `filterCloud()` (`src/perception/src/cloud_filter.cpp`), a pure function with no ROS or TF, so it can be unit tested:
+3. **Filter.** Steps 2 and 3 are both done by `filterCloud()` (`src/perception/src/cloud_filter.cpp`), a pure function that needs no running node, so it can be unit tested:
    - drop NaN/inf points (pixels where the camera saw nothing)
    - keep 0.05 m ≤ z ≤ 1.80 m (no floor, nothing above the robot's concern)
    - keep 0.25 m ≤ r ≤ 4.0 m, where **r = √(x² + y²)** is the horizontal distance. The
@@ -370,6 +397,11 @@ path one lookahead distance **L** ahead (0.3–0.9 m). If the carrot is at
 is a `BT::ConditionNode`. It returns SUCCESS when the closest valid LiDAR return within
 ±30° of straight ahead is nearer than `min_distance` (0.40 m).
 
+- **Hysteresis:** once tripped, it stays tripped until the obstacle is beyond
+  `clear_distance` (0.50 m), like a thermostat. With one threshold, sensor noise around
+  0.40 m would flip the answer from scan to scan.
+- **First tick:** it waits up to 0.25 s for a scan, so it never reports "clear" without having looked.
+
 - **Getting scans:** it takes bt_navigator's `rclcpp::Node` from the
   blackboard and subscribes in its own callback group. Each `tick()` calls
   `spin_some()` on that group (the same pattern as Nav2's `IsBatteryLow`).
@@ -383,7 +415,7 @@ is a `BT::ConditionNode`. It returns SUCCESS when the closest valid LiDAR return
 ```xml
 <RecoveryNode number_of_retries="3" name="FollowPathWithProximityGuard">
   <ReactiveSequence name="GuardedFollowPath">
-    <Inverter><IsObstacleTooClose min_distance="0.40"/></Inverter>
+    <Inverter><IsObstacleTooClose min_distance="0.40" clear_distance="0.50"/></Inverter>
     <RecoveryNode name="FollowPath"> <FollowPath .../> ... </RecoveryNode>
   </ReactiveSequence>
   <ReactiveFallback name="ProximityRecovery">
@@ -403,7 +435,28 @@ is a `BT::ConditionNode`. It returns SUCCESS when the closest valid LiDAR return
 
 `bt_plugins.xml` describes the node for Groot2.
 
-### 4.7 The patrol manager
+### 4.7 The safety layer
+
+Nothing in Nav2 drives the wheels directly. Every command passes through two more nodes:
+
+`controller / behaviours → /cmd_vel_nav → velocity_smoother → /cmd_vel_smoothed → collision_monitor → /cmd_vel`
+
+- **`velocity_smoother`** limits acceleration (1.0 m/s² speeding up, 1.5 m/s² braking), so speed ramps instead of jumping.
+- **`collision_monitor`** reads `/scan` and `/camera/obstacles_filtered` directly, not the
+  costmaps. It still works if the planner, costmap or behaviour tree is wrong. Its rules:
+
+| Zone | Where | Effect |
+|---|---|---|
+| `FrontSlowdown` | up to 0.45 m off the bumper | half speed |
+| `DirectionalStop` | 0.25 m off the bumper when driving forward; 0.15 m behind when reversing | stop |
+| `FootprintApproach` | the robot's footprint moved along the current command | slow down so a collision is always ≥ 1 s away |
+| `source_timeout` | – | stop if a sensor is silent for more than 1 s |
+
+- **Why the stop zone depends on direction:** an ordinary stop zone blocks *all* motion, so a
+  robot that stopped in front of a wall could never back away from it.
+- **Why 0.25 m:** the camera sees nothing closer than 0.3 m ([6.8](#68-the-safety-layer-drove-into-the-wall-and-then-the-table)).
+
+### 4.8 The patrol manager
 
 `autonomy::MissionManagerNode` (`src/autonomy/src/mission_manager_node.cpp`)
 is an `rclcpp_action` client for Nav2's `navigate_to_pose`.
@@ -423,9 +476,17 @@ is an `rclcpp_action` client for Nav2's `navigate_to_pose`.
 | Result | Action |
 |---|---|
 | SUCCEEDED | next waypoint |
-| ABORTED or rejected | retry the same waypoint, up to `max_retries`, then skip it |
+| ABORTED, and the global costmap shows an obstacle within `occupied_radius` (0.30 m) of the waypoint | skip it at once |
+| ABORTED otherwise | wait `retry_delay` (1 s) and retry the same waypoint, up to `max_retries`, then skip it |
+| Rejected, or the action server is gone | Nav2 is not ready: keep trying, without using up retries |
 | CANCELED by someone else | pause the patrol (don't fight the operator) |
 | End of the list | start again if `loop`, until `max_loops` (0 = forever) |
+
+The costmap is checked only *after* a failed attempt. By then the robot has driven up to the
+waypoint, so its costmap is fresh; checking earlier could skip a waypoint over an obstacle that has since moved.
+
+**Goals are only ever sent from a timer.** The callbacks schedule the next goal and return.
+Sending from inside the goal-response callback deadlocks ([6.9](#69-one-rejected-goal-froze-the-patrol)).
 
 **Clean shutdown:** on Ctrl-C, rclcpp shuts down the context, after which no
 message can be sent. So the goal is cancelled from a context **pre-shutdown
@@ -450,6 +511,18 @@ the headless simulation before merging.
 | 8 | #49 | C++ patrol manager | Full lap; blocked-waypoint retry/skip; cancel on Ctrl-C |
 | 9 | #50 | `IsObstacleTooClose` BT plugin and custom tree | Plugin loads; guard fires on a sudden obstacle; no false triggers |
 | 10 | #51 | GTest + launch_testing, lint fixes | 99 tests, 0 failures |
+
+### After the roadmap: improvements
+
+| PR | What changed | How it was verified |
+|---|---|---|
+| #53 | Cloud transformed and filtered in one pass | Benchmark: 2.7–4.6 ms → 1.4–2.1 ms per cloud, same output |
+| #54 | LiDAR self-filter; LiDAR minimum range back to 0.12 m | Exactly the 118 wheel beams masked; SLAM map clean along the driven route |
+| #55 | Velocity smoother and collision monitor | Driven at a wall and at the table top, sensor frozen; patrol lap still 6/6 |
+| #56 | Guard hysteresis; waits for the first scan | Unit tests; one trip and one back-up in simulation |
+| #57 | Patrol skips occupied waypoints after one attempt | Waypoint 2 blocked: 5 reached, 1 skipped; unblocked: 6/6 |
+| #58 | GitHub Actions: build and test every PR | All tests pass in a clean `ros:jazzy` container |
+| #59 | Patrol no longer freezes when Nav2 rejects a goal | Regression test; robot restarted mid-patrol: 6/6 |
 
 ---
 
@@ -486,10 +559,10 @@ found by measuring, not guessing.
   front bumper, the laser sees both wheels behind it.
 - **Dead end:** slam_toolbox's `min_laser_range` didn't help. It only affects
   rasterising the map image; scan matching uses the scan's own `range_min`.
-- **Fix:** LiDAR minimum range 0.12 → 0.30 m in the URDF. Gazebo doesn't render
-  anything closer, so the self-hits vanish, and every consumer (SLAM, AMCL, costmaps, the BT
-  guard) gets `range_min = 0.30` automatically.
-- **Trade-off:** a 0.30 m blind ring around the laser.
+- **First fix (PR #47):** LiDAR minimum range 0.12 → 0.30 m in the URDF. The self-hits vanished,
+  but so did every real obstacle in a 0.30 m ring, which later caused a crash ([6.8](#68-the-safety-layer-drove-into-the-wall-and-then-the-table)).
+- **Final fix (PR #54):** mask only the beams that land inside the robot's outline
+  ([4.2](#42-perception)), and set the minimum back to 0.12 m.
 
 ### 6.5 slam_toolbox stuck in "inactive"
 - **Symptom:** standalone `slam.launch.py` worked, but in the full system
@@ -508,7 +581,34 @@ found by measuring, not guessing.
 - **Correct metric:** count cells along the front edge between the legs:
   10/40 lethal with the camera, 0/40 without.
 
-### 6.7 Smaller ones
+### 6.7 The controller's missed 20 Hz loops
+- **Symptom:** during the first blocked-waypoint patrol, the controller sometimes ran as slowly as 11 Hz.
+- **Re-test:** no missed loops on a single goal, on a full lap, or on a later blocked-waypoint
+  patrol, with the CPU about 80% idle.
+- **Conclusion:** not reproduced, so nothing was tuned. The cause was never established; other
+  load on the machine at the time is possible. If it returns, look at CPU load first.
+
+### 6.8 The safety layer drove into the wall, and then the table
+- **Test:** bypass the planner and command 0.3 m/s straight at an obstacle.
+- **Wall:** the collision monitor slowed the robot, then logged "continue normal operation" and
+  pushed against the wall at full speed. Inside 0.30 m, the LiDAR reported nothing, and
+  "nothing seen" looks the same as "nothing there". Fixed by the self-filter and the directional stop zone.
+- **Table top:** with a stop line 0.15 m off the bumper, the robot still hit the table. Only the camera
+  sees the table top, and its edge passed inside the camera's 0.3 m near limit before reaching
+  the line. Fixed by moving the line to 0.25 m.
+- **Lesson:** a stop line must be further out than the point where the sensor goes blind.
+
+### 6.9 One rejected goal froze the patrol
+- **Symptom:** two patrol nodes left over from testing ignored both SIGINT and SIGTERM.
+- **Reproduction:** shut Nav2 down in the middle of a goal. The log stopped right after "goal was
+  rejected, retrying". A unit test with a fake action server that rejects goals froze the same way.
+- **Cause:** `rclcpp_action` runs the goal-response callback while holding an internal lock. The
+  node sent its retry from inside that callback, which needs the same lock, so it waited for itself forever.
+- **Fix (PR #59):** schedule every goal on a timer. Rejections also stopped counting as
+  failures of the waypoint. The patrol now survives a restart of the whole robot and still reaches 6/6.
+- **Lesson:** keep callbacks short, and don't call back into the library that is calling you.
+
+### 6.10 Smaller ones
 - `rclcpp::PreShutdownCallbackHandle` lives in the `rclcpp` namespace, not in `rclcpp::Context`.
 - `PointCloud2Modifier` pads an xyz point to 16 bytes, not 12, for alignment. A unit
   test's expectation was corrected.
@@ -525,20 +625,24 @@ colcon test && colcon test-result --verbose
 
 | Suite | Type | Tests | Covers |
 |---|---|---|---|
-| `perception/test/test_pointcloud_filter.cpp` | GTest | 11 | The plan's ground (0.0 m) / obstacle (0.6 m) / ceiling (2.5 m) scenario; height and range boundaries; NaN/inf; centroid merging; floor vs truncation; output layout; empty input; invalid leaf size; voxel-key uniqueness; **the real component end to end** with a static TF |
-| `navigation/test/test_is_obstacle_too_close.cpp` | GTest | 5 | Arc geometry and invalid readings; **the `.so` loaded into a BT factory** the way bt_navigator loads it, then ticked against published scans |
-| `autonomy/test/test_mission_manager.cpp` | GTest | 4 | Waypoint parsing; yaw → quaternion (unit length, round trip through atan2) |
-| `autonomy/test/test_navigation_lifecycle.py` | launch_testing | 2 | Starts Nav2 on the saved map with static TFs; asserts map_server, amcl, controller, planner, behaviours and bt_navigator reach **active (3)**; then asserts every process exits cleanly |
-| ament linters | lint | 77 | uncrustify, flake8, pep257, xmllint, lint_cmake, cppcheck |
+| `perception/test/test_pointcloud_filter.cpp` | GTest | 12 | The plan's ground (0.0 m) / obstacle (0.6 m) / ceiling (2.5 m) scenario; height and range boundaries; NaN/inf; centroid merging; floor vs truncation; output layout; empty input; invalid leaf size; limits applied after the transform; voxel-key uniqueness; **the real component end to end** with a static TF |
+| `perception/test/test_scan_self_filter.cpp` | GTest | 4 | Wheels masked, obstacles at the same range in front or just beside the wheel kept; infinity untouched; laser heading |
+| `navigation/test/test_is_obstacle_too_close.cpp` | GTest | 7 | Arc geometry and invalid readings; hysteresis thresholds; **the `.so` loaded into a BT factory** the way bt_navigator loads it, then ticked against published scans |
+| `autonomy/test/test_mission_manager.cpp` | GTest | 7 | Occupied-waypoint check on a hand-made costmap; waypoint parsing; yaw → quaternion (unit length, round trip through atan2) |
+| `autonomy/test/test_mission_manager_goals.cpp` | GTest | 1 | The real node against a fake action server: rejected goals are retried, no waypoint is lost, and the node shuts down |
+| `autonomy/test/test_navigation_lifecycle.py` | launch_testing | 2 | Starts Nav2 on the saved map with static TFs; asserts map_server, amcl, controller, planner, behaviours, velocity smoother, collision monitor and bt_navigator reach **active (3)**; then asserts every process exits cleanly |
+| ament linters | lint | 91 | uncrustify, flake8, pep257, xmllint, lint_cmake, cppcheck |
 
 - **Isolation:** the ROS-using GTests use `ament_add_ros_isolated_gtest`. Each runs on its
   own DDS domain, so it can't see or disturb a robot running on the same machine.
-- **cppcheck:** ament skips it on cppcheck 2.x by default, which accounts for the 11 "skipped"
+- **cppcheck:** ament skips it on cppcheck 2.x by default, which accounts for the 17 "skipped"
   tests. To run it:
   `AMENT_CPPCHECK_ALLOW_SLOW_VERSIONS=1 ament_cppcheck src/perception src/navigation src/autonomy`.
   It reports no problems.
+- **CI:** `.github/workflows/ci.yml` builds everything and runs these tests in a clean
+  `ros:jazzy` container on every PR and on `main`. It takes about 6 minutes.
 - **Not automated:** the simulation-level behaviour in section 1 (EKF accuracy,
-  SLAM accuracy, the fusion A/B, patrol, the guard) was verified by scripted runs in
+  SLAM accuracy, the fusion A/B, patrol, the guard, the safety layer) was verified by scripted runs in
   headless Gazebo, not by `colcon test`. See [improvements](#9-areas-for-improvement).
 
 ---
@@ -553,10 +657,11 @@ colcon test && colcon test-result --verbose
 | Bridged topics | 7 | + `/joint_states`, − `/tf` | robot_state_publisher needs joint states; the EKF owns odom TF |
 | Filter `target_frame` | `base_link` | `base_footprint` | With `base_link` (0.075 m up), `min_z` 0.05 would cut real obstacles below 0.125 m |
 | EKF inputs | odom vx, vy, yaw rate; IMU yaw, yaw rate, ax | odom vx, vy; IMU yaw rate, ax | Zero covariance from Gazebo ([6.2](#62-the-ekf-would-have-trusted-perfect-sensors)) |
-| LiDAR minimum range | 0.12 m | 0.30 m | Wheel self-hits ([6.4](#64-the-lidar-saw-the-robots-own-wheels)) |
+| LiDAR scan | used directly | through a self-filter | Wheel self-hits ([6.4](#64-the-lidar-saw-the-robots-own-wheels)) |
+| Speed commands | controller → `/cmd_vel` | through a velocity smoother and collision monitor | Independent safety layer ([4.7](#47-the-safety-layer)) |
 | Global costmap | static + inflation | static + VoxelLayer + inflation | So the planner routes around obstacles the static map can't show (the table top) |
 | slam_toolbox activation | launch events | lifecycle_manager | Missed events at full-system start-up ([6.5](#65-slam_toolbox-stuck-in-inactive)) |
-| BT guard `min_distance` | 0.35 m | 0.40 m | With a 0.30 m LiDAR minimum, 0.35 leaves a 5 cm detection band |
+| BT guard `min_distance` | 0.35 m | 0.40 m, clears at 0.50 m | Trips before the collision monitor's stop line; hysteresis |
 | BT structure | `ReactiveFallback` around the condition | `ReactiveSequence` guard + `ReactiveFallback` recovery | One async child per reactive node ([4.6](#46-the-custom-behavior-tree-condition)) |
 | Controller | RPP or DWB | RPP | Simple, predictable; replanning handles avoidance |
 
@@ -564,63 +669,45 @@ colcon test && colcon test-result --verbose
 
 ## 9. Areas for improvement
 
-Roughly in order of value.
+Roughly in order of value. Improvements already made are in
+[section 5](#after-the-roadmap-improvements).
 
 ### Sensing
-1. **Replace the 0.30 m LiDAR blind ring with a self-filter.** Mask the wheel sectors
-   (±100–145°) or remove points inside the robot's box in `base_link`, for example with a small C++
-   `LaserScan` filter node. That brings back obstacle detection from 0.12 m. Alternatively,
-   mount the LiDAR above the wheels.
-2. **Cover the near field.** The LiDAR and the camera are both blind within about 0.3 m, so an
-   obstacle that appears very close is invisible. Options: a bumper or time-of-flight sensor, or
-   Nav2's `collision_monitor` with a slowdown zone.
-3. **Realistic odometry.** Add noise and honest covariance to the wheel odometry, for
+1. **Cover the camera's near field.** The camera sees nothing closer than 0.3 m, so the stop
+   line has to sit 0.25 m off the bumper. An overhang that *appears* closer than
+   that is invisible to both sensors. A bumper or a time-of-flight sensor would cover it.
+2. **Realistic odometry.** Add noise and honest covariance to the wheel odometry, for
    example with a small node that fills in covariance from the wheel model. Then the wheel yaw rate
    can be fused too. Add gyro *bias* to the IMU noise: without bias, the simulated heading
    never drifts the way a real one does.
-4. **Reduce wheel slip.** Tune the wheel contact in the URDF (`mu1`/`mu2`, `kp`, `kd`)
+3. **Reduce wheel slip.** Tune the wheel contact in the URDF (`mu1`/`mu2`, `kp`, `kd`)
    so commanded turns match real turns. Today the robot turns about 12° short per 90° turn in place.
 
 ### Navigation and behaviour
-5. **Local obstacle avoidance.** RPP follows the path and stops if blocked; avoidance
+4. **Local obstacle avoidance.** RPP follows the path and stops if blocked; avoidance
    comes from replanning at 1 Hz. MPPI or DWB would steer around obstacles directly. Compare
    them on the same goals.
-6. **Safety layer.** Add Nav2's `velocity_smoother` (smooth acceleration) and
-   `collision_monitor` (independent stop and slow zones) between the controller and `/cmd_vel`.
-7. **Getting un-wedged.** In the blocked-waypoint test, the robot was left close
-   to the obstacle, and the next waypoint also failed twice before recoveries freed it.
-   Possible fixes:
-   - check the goal against the costmap before sending it (skip goals inside lethal space)
-   - a recovery that backs away along the most open direction
-   - a smaller `BackUp` step repeated with re-checks
-8. **Guard hysteresis and speed awareness.** Widen the guard's arc and distance with speed. Add
-   hysteresis (for example trip at 0.40 m, clear at 0.50 m) so it can't flicker at the edge. It could
-   use the costmap instead of the raw scan, so the camera counts too.
-9. **Localisation start-up.** The AMCL initial pose is hard-coded to the origin. Make it a launch
+5. **Let the guard see the camera.** `IsObstacleTooClose` reads only the LiDAR. Using the local
+   costmap would include overhangs, so the tree would back away from them too, rather than
+   relying on the collision monitor to stop the robot.
+6. **Localisation start-up.** The AMCL initial pose is hard-coded to the origin. Make it a launch
    argument, or use slam_toolbox's localisation mode with the saved pose graph.
 
 ### Performance
-10. **Cheaper perception.** `doTransform` copies the full 10 MB cloud, colour included,
-    before filtering. Transforming and filtering in one pass, or cropping by range first, would cut
-    memory traffic. `ros_gz_bridge` can also run as a component, so loading it into
-    the perception container would make the camera → filter hop zero-copy.
-11. **CPU headroom.** With everything running, the controller sometimes missed its
-    20 Hz loop (as low as 11 Hz). Profile the system; options include a lower camera resolution or rate,
-    and lower costmap update rates.
-12. **Live parameter changes.** The filter reads its parameters once. A parameter callback
-    would allow tuning while it runs.
+7. **Zero-copy camera data.** `ros_gz_bridge` can run as a component, so loading it into
+   the perception container would avoid copying each ~10 MB cloud between processes.
+8. **Live parameter changes.** The filters read their parameters once. A parameter callback
+   would allow tuning while they run.
 
 ### Engineering
-13. **Continuous integration.** Add a GitHub Actions workflow that builds and runs `colcon test`
-    in a `ros:jazzy` container on every PR. Today there are no checks on PRs.
-14. **Simulation-in-the-loop tests.** Turn the scripted acceptance runs (goal behind
-    the table, fusion A/B, guard trigger, patrol lap) into `launch_testing` suites with headless
-    Gazebo. Then regressions in behaviour, not just in units, are caught automatically.
-15. **Large files.** The serialised pose graph is 13.6 MB. Use Git LFS, or keep only
+9. **Simulation-in-the-loop tests.** Turn the scripted acceptance runs (goal behind
+   the table, driving at a wall and at the table top, guard trigger, patrol lap) into
+   `launch_testing` suites with headless Gazebo, so regressions in behaviour are caught too.
+10. **Large files.** The serialised pose graph is 13.6 MB. Use Git LFS, or keep only
     the `.yaml`/`.pgm` map in git.
-16. **Forward-compatible CMake.** `ament_target_dependencies` is deprecated after Jazzy.
+11. **Forward-compatible CMake.** `ament_target_dependencies` is deprecated after Jazzy.
     Moving to `target_link_libraries` with the packages' exported targets eases a future upgrade.
-17. **Mission interface.** Expose the patrol as a service or action (start, pause, resume,
+12. **Mission interface.** Expose the patrol as a service or action (start, pause, resume,
     load route), and publish its status for monitoring.
 
 ---
@@ -631,21 +718,23 @@ Roughly in order of value.
 src/
 ├── description/                 robot model
 │   ├── urdf/urdf.xacro          body, wheels, caster
-│   ├── urdf/sensors.xacro       LiDAR (min 0.30 m), camera, IMU (with noise)
+│   ├── urdf/sensors.xacro       LiDAR, camera, IMU (with noise)
 │   ├── urdf/gazebo_control.xacro diff-drive + joint-state plugins
 │   └── launch/display.launch.py RViz model check
 ├── bringup/                     simulation and whole-system launch
 │   ├── worlds/obstacle_course.sdf
 │   ├── config/gz_bridge.yaml
-│   ├── launch/sim.launch.py     Gazebo, bridge, robot_state_publisher, EKF
+│   ├── launch/sim.launch.py     Gazebo, bridge, robot_state_publisher, EKF, scan self-filter
 │   ├── launch/robot.launch.py   everything in one command
 │   └── rviz/navigation.rviz
 ├── perception/
 │   ├── src/cloud_filter.cpp     pure filtering maths
 │   ├── src/pointcloud_filter_component.cpp
+│   ├── src/scan_self_filter.cpp           masks the robot's own wheels
+│   ├── src/scan_self_filter_component.cpp
 │   ├── config/perception_params.yaml
 │   ├── launch/perception.launch.py
-│   └── test/test_pointcloud_filter.cpp
+│   └── test/test_pointcloud_filter.cpp, test_scan_self_filter.cpp
 ├── navigation/
 │   ├── config/ekf.yaml, mapper_params_online_async.yaml, nav2_params.yaml
 │   ├── maps/obstacle_course.{yaml,pgm,posegraph,data}
@@ -658,5 +747,5 @@ src/
     ├── src/mission_manager_node.cpp
     ├── config/patrol_waypoints.yaml
     ├── launch/autonomy.launch.py
-    └── test/test_mission_manager.cpp, test_navigation_lifecycle.py
+    └── test/test_mission_manager.cpp, test_mission_manager_goals.cpp, test_navigation_lifecycle.py
 ```

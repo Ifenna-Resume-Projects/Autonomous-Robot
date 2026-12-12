@@ -24,7 +24,8 @@ rather than relying only on YAML and stock launch files.
 - [x] Commit 10: GTest + launch_testing (PR #51)
 
 How each milestone was built and verified, and what to improve next, is in
-[SYSTEM_GUIDE.md](SYSTEM_GUIDE.md).
+[SYSTEM_GUIDE.md](SYSTEM_GUIDE.md). PRs #53-#59 then added improvements beyond
+this plan; they are listed in the guide's section 5.
 
 ## Decisions that differ from the original plan
 | Topic | Original plan | This repo | Why |
@@ -38,13 +39,14 @@ How each milestone was built and verified, and what to improve next, is in
 | `/tf` bridge (commit 5) | bridged | not bridged | The EKF is the only publisher of odom -> base_footprint |
 | Filter `target_frame` (commit 4) | `base_link` | `base_footprint` | `base_link` is 0.075 m up, so `min_z` 0.05 there would cut obstacles below 0.125 m |
 | EKF inputs (commit 5) | odom vx, vy, yaw rate; IMU yaw, yaw rate, ax | odom vx, vy; IMU yaw rate, ax | Gazebo reports zero covariance: IMU yaw is ground truth, and odom yaw rate would drown out the gyro |
-| LiDAR minimum range (commit 6) | 0.12 m | 0.30 m | The laser saw the robot's own wheels (up to 0.25 m away) and SLAM mapped them |
+| LiDAR scan (commit 6, PR #54) | used directly | through a self-filter node | The laser saw the robot's own wheels (up to 0.25 m away) and SLAM mapped them |
+| Speed commands (PR #55) | controller -> `/cmd_vel` | through velocity_smoother and collision_monitor | Independent safety layer |
 | Global costmap (commit 7) | static + inflation | static + VoxelLayer + inflation | Lets the planner route around obstacles not in the static map (the table top) |
 | slam_toolbox activation (commit 7) | launch events | Nav2 lifecycle_manager | The activate event was missed at full-system start-up |
-| BT guard `min_distance` (commit 9) | 0.35 m | 0.40 m | With a 0.30 m LiDAR minimum, 0.35 leaves a 5 cm detection band |
+| BT guard `min_distance` (commit 9) | 0.35 m | 0.40 m, clears at 0.50 m | Trips before the collision monitor's stop line; hysteresis stops flicker |
 
-Known issues from commit 2, both resolved: the LiDAR self-hits (fixed by the
-0.30 m minimum range) and the camera point cloud frame (`camera_link` with
+Known issues from commit 2, both resolved: the LiDAR self-hits (fixed by
+the scan self-filter) and the camera point cloud frame (`camera_link` with
 `gz_frame_id`, verified in commits 3 and 4).
 
 ---

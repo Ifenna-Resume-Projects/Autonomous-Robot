@@ -28,7 +28,8 @@ This is a learning project. I type all the code myself.
 ## Status
 All 10 commits of docs/PROJECT_PLAN.md are done and merged to main
 (PRs #42-#51). Commits 4-10 were implemented by Claude at my request
-(2026-12-12), so I did not type that code myself; docs/SYSTEM_GUIDE.md
+(2026-12-12), and so were the improvements in PRs #53-#59 (self-filter, safety
+layer, guard hysteresis, CI), so I did not type that code myself; docs/SYSTEM_GUIDE.md
 explains every part, the problems found and the improvement ideas.
 Whole system: ros2 launch bringup robot.launch.py (slam:=true to map live).
 
@@ -42,15 +43,18 @@ Whole system: ros2 launch bringup robot.launch.py (slam:=true to map live).
 - The perception filter works in base_footprint (floor = z 0), not base_link.
 - EKF fuses wheel vx, vy and IMU yaw rate, ax only (Gazebo reports zero
   covariance for odom and for IMU orientation).
-- LiDAR minimum range is 0.30 m: the laser saw the robot's own wheels.
+- The laser sees the robot's own wheels: scan_self_filter masks them
+  (/scan_raw -> /scan).
 - slam_toolbox is activated by a Nav2 lifecycle_manager, not launch events.
-- The BT guard uses min_distance 0.40 m (LiDAR is blind below 0.30 m).
+- The BT guard trips at 0.40 m and clears at 0.50 m.
+- Commands go cmd_vel_nav -> velocity_smoother -> collision_monitor -> cmd_vel.
+  Its stop line must stay beyond x = 0.35 m, where the camera goes blind.
 - Full table of deviations: docs/PROJECT_PLAN.md and docs/SYSTEM_GUIDE.md.
 
 ## Build and test
 colcon build --symlink-install --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 source install/setup.bash
-colcon test && colcon test-result --verbose   # 99 tests
+colcon test && colcon test-result --verbose   # 124 tests
 The C++ packages default to a Release build (Debug made the filter ~9x slower).
 Install missing dependencies with:
 rosdep install --from-paths src --ignore-src -r -y
