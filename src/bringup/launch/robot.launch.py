@@ -1,8 +1,10 @@
-"""Whole system in one command: simulator + EKF, perception, Nav2, optional RViz.
+"""
+Whole system in one command: simulator + EKF, perception, Nav2, optional RViz.
 
-  ros2 launch bringup robot.launch.py                  # AMCL on the saved map
-  ros2 launch bringup robot.launch.py slam:=true       # map while navigating
-  ros2 launch bringup robot.launch.py headless:=true rviz:=false   # no windows
+How to run it:
+- AMCL on the saved map:  ros2 launch bringup robot.launch.py
+- map while navigating:   ros2 launch bringup robot.launch.py slam:=true
+- no windows at all:      ros2 launch bringup robot.launch.py headless:=true rviz:=false
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription

@@ -1,7 +1,8 @@
-"""Nav2 for the obstacle-course robot.
+"""
+Nav2 for the obstacle-course robot.
 
-  slam:=false (default)  localise on the saved map with map_server + AMCL
-  slam:=true             build the map live with slam_toolbox (slam.launch.py)
+- slam:=false (default): localise on the saved map with map_server + AMCL
+- slam:=true: build the map live with slam_toolbox (slam.launch.py)
 
 Then the navigation servers (planner, controller, behaviours, BT navigator)
 are started and brought to "active" by a lifecycle manager.

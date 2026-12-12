@@ -1,8 +1,9 @@
-"""Patrol manager: sends the waypoints in patrol_waypoints.yaml to Nav2.
+"""
+Patrol manager: sends the waypoints in patrol_waypoints.yaml to Nav2.
 
 Start the robot first (ros2 launch bringup robot.launch.py), then:
-  ros2 launch autonomy autonomy.launch.py
-  ros2 launch autonomy autonomy.launch.py max_loops:=1   # one lap, then stop
+- patrol forever:         ros2 launch autonomy autonomy.launch.py
+- one lap, then stop:     ros2 launch autonomy autonomy.launch.py max_loops:=1
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument

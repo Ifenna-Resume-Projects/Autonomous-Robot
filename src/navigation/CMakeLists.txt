@@ -45,6 +45,13 @@ if(BUILD_TESTING)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_is_obstacle_too_close test/test_is_obstacle_too_close.cpp)
+  target_link_libraries(test_is_obstacle_too_close is_obstacle_too_close_bt_node)
+  # The plugin test loads the built .so the same way bt_navigator does.
+  target_compile_definitions(test_is_obstacle_too_close PRIVATE
+    BT_PLUGIN_PATH="$<TARGET_FILE:is_obstacle_too_close_bt_node>")
 endif()
 
 # --- Install rules ---

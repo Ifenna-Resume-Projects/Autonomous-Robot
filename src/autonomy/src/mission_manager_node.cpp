@@ -106,7 +106,7 @@ void MissionManagerNode::sendCurrentGoal()
     [this](const GoalHandle::SharedPtr & handle) {onGoalResponse(handle);};
   options.feedback_callback =
     [this](GoalHandle::SharedPtr handle,
-      const std::shared_ptr<const NavigateToPose::Feedback> feedback) {
+    const std::shared_ptr<const NavigateToPose::Feedback> feedback) {
       onFeedback(std::move(handle), feedback);
     };
   options.result_callback =
