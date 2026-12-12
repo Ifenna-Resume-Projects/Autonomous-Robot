@@ -1,6 +1,8 @@
 #include "autonomy/mission_manager_node.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 #include <utility>
@@ -45,6 +47,45 @@ geometry_msgs::msg::PoseStamped makePose(const Waypoint & wp, const std::string 
   return pose;
 }
 
+bool isOccupied(const nav_msgs::msg::OccupancyGrid & costmap, double x, double y, double radius)
+{
+  constexpr int kLethal = 100;
+  const double res = costmap.info.resolution;
+  if (res <= 0.0) {
+    return false;   // empty message
+  }
+  const int width = static_cast<int>(costmap.info.width);
+  const int height = static_cast<int>(costmap.info.height);
+
+  // (x, y) in cell units, measured from the grid's corner.
+  const double cx = (x - costmap.info.origin.position.x) / res;
+  const double cy = (y - costmap.info.origin.position.y) / res;
+  const double r = radius / res;
+
+  // Look at the square of cells around the point, clipped to the grid, and keep
+  // those whose centre (+0.5) is inside the circle.
+  const int x0 = std::max(0, static_cast<int>(std::floor(cx - r)));
+  const int x1 = std::min(width - 1, static_cast<int>(std::floor(cx + r)));
+  const int y0 = std::max(0, static_cast<int>(std::floor(cy - r)));
+  const int y1 = std::min(height - 1, static_cast<int>(std::floor(cy + r)));
+  for (int iy = y0; iy <= y1; ++iy) {
+    for (int ix = x0; ix <= x1; ++ix) {
+      const double dx = ix + 0.5 - cx;
+      const double dy = iy + 0.5 - cy;
+      if (dx * dx + dy * dy > r * r) {
+        continue;
+      }
+      // Cells are stored row by row, so cell (ix, iy) is at iy * width + ix.
+      const auto i = static_cast<std::size_t>(iy) * static_cast<std::size_t>(width) +
+        static_cast<std::size_t>(ix);
+      if (costmap.data[i] >= kLethal) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 MissionManagerNode::MissionManagerNode(const rclcpp::NodeOptions & options)
 : rclcpp::Node("mission_manager", options)
 {
@@ -54,6 +95,14 @@ MissionManagerNode::MissionManagerNode(const rclcpp::NodeOptions & options)
   loop_ = declare_parameter<bool>("loop", true);
   max_loops_ = declare_parameter<int>("max_loops", 0);
   feedback_log_period_ = declare_parameter<double>("feedback_log_period", 2.0);
+
+  occupied_radius_ = declare_parameter<double>("occupied_radius", 0.30);
+
+  // Nav2 publishes the costmap as "transient local": late joiners still get
+  // the last one, but only if they ask for it with the same setting.
+  costmap_sub_ = create_subscription<nav_msgs::msg::OccupancyGrid>(
+    "global_costmap/costmap", rclcpp::QoS(1).transient_local(),
+    [this](nav_msgs::msg::OccupancyGrid::ConstSharedPtr msg) {costmap_ = std::move(msg);});
 
   client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
 
@@ -155,7 +204,16 @@ void MissionManagerNode::onResult(const GoalHandle::WrappedResult & result)
       return;
 
     case rclcpp_action::ResultCode::ABORTED:
-      if (retries_ < max_retries_) {
+      // Checked only after a failed attempt: by then the robot has driven up to
+      // the waypoint and its costmap is fresh. Checking before the first attempt
+      // could skip a waypoint over an obstacle that has since moved away.
+      if (currentWaypointOccupied()) {
+        RCLCPP_ERROR(
+          get_logger(), "Waypoint %zu has an obstacle on it, skipping it without more retries",
+          index_ + 1);
+        ++skipped_;
+        advance();
+      } else if (retries_ < max_retries_) {
         ++retries_;
         RCLCPP_WARN(
           get_logger(), "Waypoint %zu aborted, retrying (%d/%d)", index_ + 1, retries_,
@@ -184,6 +242,15 @@ void MissionManagerNode::onResult(const GoalHandle::WrappedResult & result)
       advance();
       return;
   }
+}
+
+bool MissionManagerNode::currentWaypointOccupied() const
+{
+  if (occupied_radius_ <= 0.0 || !costmap_ || costmap_->header.frame_id != frame_id_) {
+    return false;
+  }
+  const Waypoint & wp = waypoints_[index_];
+  return isOccupied(*costmap_, wp.x, wp.y, occupied_radius_);
 }
 
 void MissionManagerNode::advance()

@@ -8,6 +8,7 @@
 
 #include "autonomy/mission_manager_node.hpp"
 
+using autonomy::isOccupied;
 using autonomy::makePose;
 using autonomy::parseWaypoints;
 using autonomy::Waypoint;
@@ -56,4 +57,44 @@ TEST(MakePose, YawBecomesUnitQuaternionAboutZ)
       1.0 - 2.0 * (q.y * q.y + q.z * q.z));
     EXPECT_NEAR(std::remainder(back - yaw, 2.0 * M_PI), 0.0, 1e-12) << "yaw " << yaw;
   }
+}
+
+// A 4 m x 4 m costmap (5 cm cells) whose corner is at (-2, -2), so world (0, 0)
+// is in the middle, with one lethal cell at world (1.0, 0.5).
+class IsOccupiedTest : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    grid_.info.resolution = 0.05f;
+    grid_.info.width = 80;
+    grid_.info.height = 80;
+    grid_.info.origin.position.x = -2.0;
+    grid_.info.origin.position.y = -2.0;
+    grid_.data.assign(80 * 80, 0);
+    grid_.data[50 * 80 + 60] = 100;   // column 60 -> x = 1.0, row 50 -> y = 0.5
+  }
+  nav_msgs::msg::OccupancyGrid grid_;
+};
+
+TEST_F(IsOccupiedTest, FindsLethalCellWithinRadiusOnly)
+{
+  EXPECT_TRUE(isOccupied(grid_, 1.0, 0.5, 0.30));
+  EXPECT_TRUE(isOccupied(grid_, 0.8, 0.5, 0.30));
+  EXPECT_FALSE(isOccupied(grid_, 0.6, 0.5, 0.30));
+  EXPECT_FALSE(isOccupied(grid_, 0.5, 1.0, 0.30));   // x and y must not be swapped
+}
+
+TEST_F(IsOccupiedTest, IgnoresInflationAndUnknownCells)
+{
+  grid_.data.assign(80 * 80, 99);   // inflated, but not an obstacle itself
+  EXPECT_FALSE(isOccupied(grid_, 0.0, 0.0, 0.30));
+  grid_.data.assign(80 * 80, -1);   // unknown
+  EXPECT_FALSE(isOccupied(grid_, 0.0, 0.0, 0.30));
+}
+
+TEST_F(IsOccupiedTest, HandlesPointsOffTheMapAndEmptyMaps)
+{
+  EXPECT_FALSE(isOccupied(grid_, 50.0, -50.0, 0.30));
+  EXPECT_FALSE(isOccupied(nav_msgs::msg::OccupancyGrid{}, 0.0, 0.0, 0.30));
 }
