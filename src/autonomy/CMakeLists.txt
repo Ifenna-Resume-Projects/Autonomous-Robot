@@ -57,6 +57,11 @@ if(BUILD_TESTING)
   ament_add_gtest(test_mission_manager test/test_mission_manager.cpp)
   target_link_libraries(test_mission_manager mission_manager_component)
 
+  # Uses ROS topics, so it runs on its own DDS domain (ament_cmake_ros).
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_mission_manager_goals test/test_mission_manager_goals.cpp)
+  target_link_libraries(test_mission_manager_goals mission_manager_component)
+
   # Integration test: Nav2 (navigation package) must reach "active".
   find_package(launch_testing_ament_cmake REQUIRED)
   add_launch_test(test/test_navigation_lifecycle.py TIMEOUT 180)
