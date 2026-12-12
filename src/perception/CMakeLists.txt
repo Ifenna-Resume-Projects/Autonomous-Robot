@@ -45,6 +45,31 @@ ament_target_dependencies(pointcloud_filter_component
   tf2_geometry_msgs
 )
 
+# --- LaserScan self-filter: masks the beams that hit the robot's own wheels ---
+add_library(scan_self_filter_component SHARED
+  src/scan_self_filter.cpp
+  src/scan_self_filter_component.cpp
+)
+
+target_include_directories(scan_self_filter_component PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+
+ament_target_dependencies(scan_self_filter_component
+  rclcpp
+  rclcpp_components
+  sensor_msgs
+  tf2
+  tf2_ros
+  tf2_geometry_msgs
+)
+
+rclcpp_components_register_node(scan_self_filter_component
+  PLUGIN "perception::ScanSelfFilterComponent"
+  EXECUTABLE scan_self_filter_node
+)
+
 # Register the class so component containers can find it by name, and also
 # generate a standalone executable (pointcloud_filter_node) for debugging.
 rclcpp_components_register_node(pointcloud_filter_component
@@ -63,10 +88,14 @@ if(BUILD_TESTING)
   find_package(ament_cmake_ros REQUIRED)
   ament_add_ros_isolated_gtest(test_pointcloud_filter test/test_pointcloud_filter.cpp)
   target_link_libraries(test_pointcloud_filter pointcloud_filter_component)
+
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_scan_self_filter test/test_scan_self_filter.cpp)
+  target_link_libraries(test_scan_self_filter scan_self_filter_component)
 endif()
 
 # --- Install rules (all before ament_package) ---
-install(TARGETS pointcloud_filter_component
+install(TARGETS pointcloud_filter_component scan_self_filter_component
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
