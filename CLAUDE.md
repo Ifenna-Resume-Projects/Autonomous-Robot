@@ -26,21 +26,11 @@ This is a learning project. I type all the code myself.
 - Be honest when something is untested or you are unsure.
 
 ## Status
-Done and merged to main:
-- Commit 1: workspace and 5 package skeletons
-- Commit 2: differential-drive URDF/Xacro with LiDAR, depth camera, IMU,
-  Gazebo sensor blocks and the diff-drive plugin; display.launch.py and RViz
-  verified, with an unbroken TF tree
-
-In progress:
-- Commit 3 (branch feat/bringup-gazebo-sim): obstacle_course.sdf,
-  gz_bridge.yaml, sim.launch.py. Verified: robot spawns, all bridged topics
-  publish at expected rates, use_sim_time set, TF tree unbroken, scan and
-  point cloud align with Gazebo geometry in RViz. PR open, awaiting merge.
-
-Still to do: commits 4-10 in docs/PROJECT_PLAN.md (PointCloud2 filter
-composable node, EKF, slam_toolbox, Nav2 with a 2D + 3D costmap, C++ patrol
-manager, custom Behavior Tree condition node, tests).
+All 10 commits of docs/PROJECT_PLAN.md are done and merged to main
+(PRs #42-#51). Commits 4-10 were implemented by Claude at my request
+(2026-12-12), so I did not type that code myself; docs/SYSTEM_GUIDE.md
+explains every part, the problems found and the improvement ideas.
+Whole system: ros2 launch bringup robot.launch.py (slam:=true to map live).
 
 ## Decisions that differ from the original plan
 - base_footprint is the child frame of odom. base_link already has
@@ -49,12 +39,19 @@ manager, custom Behavior Tree condition node, tests).
 - The low floor blocks are 0.18 m tall (not 0.10 m) because the LiDAR scans
   at 0.12 m and would pass over shorter ones.
 - /joint_states is bridged from Gazebo, because robot_state_publisher needs it.
-- Known issues to check: the 360-degree LiDAR is partly blocked by the robot's
-  own body, and the camera point cloud frame may need correcting.
+- The perception filter works in base_footprint (floor = z 0), not base_link.
+- EKF fuses wheel vx, vy and IMU yaw rate, ax only (Gazebo reports zero
+  covariance for odom and for IMU orientation).
+- LiDAR minimum range is 0.30 m: the laser saw the robot's own wheels.
+- slam_toolbox is activated by a Nav2 lifecycle_manager, not launch events.
+- The BT guard uses min_distance 0.40 m (LiDAR is blind below 0.30 m).
+- Full table of deviations: docs/PROJECT_PLAN.md and docs/SYSTEM_GUIDE.md.
 
 ## Build and test
 colcon build --symlink-install --cmake-args -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 source install/setup.bash
+colcon test && colcon test-result --verbose   # 99 tests
+The C++ packages default to a Release build (Debug made the filter ~9x slower).
 Install missing dependencies with:
 rosdep install --from-paths src --ignore-src -r -y
 
