@@ -32,7 +32,7 @@
         <RecoveryNode number_of_retries="3" name="FollowPathWithProximityGuard">
           <ReactiveSequence name="GuardedFollowPath">
             <Inverter>
-              <IsObstacleTooClose min_distance="0.40" scan_topic="/scan" arc_half_angle="0.52"/>
+              <IsObstacleTooClose min_distance="0.40" clear_distance="0.50" scan_topic="/scan" arc_half_angle="0.52"/>
             </Inverter>
             <RecoveryNode number_of_retries="1" name="FollowPath">
               <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>

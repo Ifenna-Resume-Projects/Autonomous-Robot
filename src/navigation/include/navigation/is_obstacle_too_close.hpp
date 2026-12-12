@@ -17,11 +17,18 @@ namespace navigation
 // has no valid reading.
 double minRangeInArc(const sensor_msgs::msg::LaserScan & scan, double half_angle);
 
+// Hysteresis, like a thermostat: once tripped (closer than min_distance) stay
+// tripped until the obstacle is further than clear_distance. With a single
+// threshold, sensor noise around it would flip the answer on every scan.
+bool isTooClose(
+  bool was_too_close, double range, double min_distance, double clear_distance);
+
 // Behavior Tree condition for Nav2's bt_navigator.
-//   SUCCESS  an obstacle is closer than min_distance in the forward arc
+//   SUCCESS  an obstacle came closer than min_distance in the forward arc and
+//            is not yet further than clear_distance
 //   FAILURE  the arc is clear, or no scan has arrived yet
 //
-// XML: <IsObstacleTooClose min_distance="0.40" scan_topic="/scan" arc_half_angle="0.52"/>
+// XML: <IsObstacleTooClose min_distance="0.40" clear_distance="0.50" scan_topic="/scan" arc_half_angle="0.52"/>
 class IsObstacleTooClose : public BT::ConditionNode
 {
 public:
@@ -35,6 +42,8 @@ public:
     return {
       BT::InputPort<double>("min_distance", 0.40,
         "Obstacle distance from the laser (m) that counts as too close"),
+      BT::InputPort<double>("clear_distance", 0.50,
+        "Once tripped, distance (m) the obstacle must exceed to count as clear again"),
       BT::InputPort<std::string>("scan_topic", "/scan", "LaserScan topic"),
       BT::InputPort<double>("arc_half_angle", 0.52,
         "Half-width of the forward arc to check (rad); 0.52 = +/-30 degrees"),
@@ -55,6 +64,8 @@ private:
   double arc_half_angle_{0.52};
   double min_range_{std::numeric_limits<double>::infinity()};
   bool scan_received_{false};
+  bool waited_for_first_scan_{false};
+  bool too_close_{false};
 };
 
 }  // namespace navigation
