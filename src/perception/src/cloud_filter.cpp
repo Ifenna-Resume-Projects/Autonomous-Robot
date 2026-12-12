@@ -37,7 +37,8 @@ std::uint64_t voxelKey(int ix, int iy, int iz)
 }
 
 sensor_msgs::msg::PointCloud2 filterCloud(
-  const sensor_msgs::msg::PointCloud2 & cloud, const FilterParams & params)
+  const sensor_msgs::msg::PointCloud2 & cloud, const FilterParams & params,
+  const tf2::Transform & to_target)
 {
   if (params.voxel_leaf_size <= 0.0) {
     throw std::invalid_argument("voxel_leaf_size must be greater than 0");
@@ -55,14 +56,17 @@ sensor_msgs::msg::PointCloud2 filterCloud(
   sensor_msgs::PointCloud2ConstIterator<float> it_z(cloud, "z");
 
   for (; it_x != it_x.end(); ++it_x, ++it_y, ++it_z) {
-    const double x = *it_x;
-    const double y = *it_y;
-    const double z = *it_z;
-
     // Pixels where the camera saw nothing arrive as NaN or inf.
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+    if (!std::isfinite(*it_x) || !std::isfinite(*it_y) || !std::isfinite(*it_z)) {
       continue;
     }
+
+    // Camera frame -> target frame: p' = R * p + t.
+    const tf2::Vector3 p = to_target * tf2::Vector3(*it_x, *it_y, *it_z);
+    const double x = p.x();
+    const double y = p.y();
+    const double z = p.z();
+
     // Height: keep only the band between the floor and the ceiling limit.
     if (z < params.min_z || z > params.max_z) {
       continue;

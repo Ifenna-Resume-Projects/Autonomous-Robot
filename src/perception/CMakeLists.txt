@@ -22,7 +22,7 @@ find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
-find_package(tf2_sensor_msgs REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
 
 # --- The component, built as a SHARED library so a container can load it ---
 add_library(pointcloud_filter_component SHARED
@@ -42,7 +42,7 @@ ament_target_dependencies(pointcloud_filter_component
   geometry_msgs
   tf2
   tf2_ros
-  tf2_sensor_msgs
+  tf2_geometry_msgs
 )
 
 # Register the class so component containers can find it by name, and also

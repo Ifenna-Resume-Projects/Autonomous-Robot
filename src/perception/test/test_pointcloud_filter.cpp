@@ -17,6 +17,8 @@
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/point_cloud2.hpp"
 #include "sensor_msgs/point_cloud2_iterator.hpp"
+#include "tf2/LinearMath/Quaternion.hpp"
+#include "tf2/LinearMath/Transform.hpp"
 #include "tf2_ros/static_transform_broadcaster.hpp"
 
 using perception::filterCloud;
@@ -191,6 +193,24 @@ TEST(FilterCloud, OutputLayoutAndHeader)
   // 3 x float32 = 12 bytes, padded to 16 by PointCloud2Modifier for alignment
   EXPECT_EQ(out.point_step, 16u);
   EXPECT_EQ(out.data.size(), 3u * out.point_step);
+}
+
+// The limits must apply AFTER the transform. Camera 1 m up, pitched 90 degrees
+// down: a rotation of +90 degrees about y sends (x, y, z) to (z, y, -x), so a
+// point d metres along the camera's x axis ends up at height 1 - d.
+TEST(FilterCloud, AppliesTransformBeforeLimits)
+{
+  tf2::Quaternion q;
+  q.setRPY(0.0, M_PI / 2.0, 0.0);
+  const tf2::Transform to_target(q, tf2::Vector3(0.0, 0.0, 1.0));
+  const auto out = readCloud(filterCloud(makeCloud({
+    {1.0f, 0.0f, 2.0f},      // -> (2.0, 0.0, 0.0): on the floor, dropped
+    {0.3f, 0.5f, 2.0f},      // -> (2.0, 0.5, 0.7): kept
+    }), FilterParams{}, to_target));
+  ASSERT_EQ(out.size(), 1u);
+  EXPECT_NEAR(out[0].x, 2.0f, 1e-5f);
+  EXPECT_NEAR(out[0].y, 0.5f, 1e-5f);
+  EXPECT_NEAR(out[0].z, 0.7f, 1e-5f);
 }
 
 TEST(FilterCloud, EmptyCloudGivesEmptyCloud)
