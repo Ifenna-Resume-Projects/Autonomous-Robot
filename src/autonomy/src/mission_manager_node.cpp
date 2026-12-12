@@ -92,6 +92,7 @@ MissionManagerNode::MissionManagerNode(const rclcpp::NodeOptions & options)
   waypoints_ = parseWaypoints(declare_parameter<std::vector<double>>("waypoints"));
   frame_id_ = declare_parameter<std::string>("frame_id", "map");
   max_retries_ = declare_parameter<int>("max_retries", 2);
+  retry_delay_ = declare_parameter<double>("retry_delay", 1.0);
   loop_ = declare_parameter<bool>("loop", true);
   max_loops_ = declare_parameter<int>("max_loops", 0);
   feedback_log_period_ = declare_parameter<double>("feedback_log_period", 2.0);
@@ -117,8 +118,8 @@ MissionManagerNode::MissionManagerNode(const rclcpp::NodeOptions & options)
     waypoints_.size(), frame_id_.c_str(), max_retries_, loop_ ? "true" : "false", max_loops_);
 
   // Do not block the constructor (it may run inside a component container):
-  // check once a second whether Nav2's action server is up.
-  wait_timer_ = create_wall_timer(1s, [this]() {waitForServer();});
+  // a timer checks whether Nav2's action server is up, then sends the goal.
+  scheduleGoal(1s);
 }
 
 MissionManagerNode::~MissionManagerNode()
@@ -126,15 +127,30 @@ MissionManagerNode::~MissionManagerNode()
   get_node_base_interface()->get_context()->remove_pre_shutdown_callback(pre_shutdown_handle_);
 }
 
-void MissionManagerNode::waitForServer()
+void MissionManagerNode::scheduleGoal(std::chrono::nanoseconds delay)
 {
-  if (!client_->action_server_is_ready()) {
-    RCLCPP_INFO_THROTTLE(
-      get_logger(), *get_clock(), 10000, "Waiting for the navigate_to_pose action server...");
+  goal_timer_ = create_wall_timer(delay, [this]() {trySendGoal();});
+}
+
+std::chrono::nanoseconds MissionManagerNode::retryDelay() const
+{
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+    std::chrono::duration<double>(retry_delay_));
+}
+
+void MissionManagerNode::trySendGoal()
+{
+  goal_timer_->cancel();   // one shot
+  if (finished_) {
     return;
   }
-  wait_timer_->cancel();
-  RCLCPP_INFO(get_logger(), "navigate_to_pose is available, starting patrol");
+  if (!client_->action_server_is_ready()) {
+    // Not started yet, or restarting: wait without using up any retries.
+    RCLCPP_INFO_THROTTLE(
+      get_logger(), *get_clock(), 10000, "Waiting for the navigate_to_pose action server...");
+    scheduleGoal(1s);
+    return;
+  }
   sendCurrentGoal();
 }
 
@@ -167,12 +183,13 @@ void MissionManagerNode::sendCurrentGoal()
 void MissionManagerNode::onGoalResponse(const GoalHandle::SharedPtr & handle)
 {
   if (!handle) {
-    // Nav2 refused the goal (for example, it is not active yet): treat it like
-    // an abort so the retry/skip logic applies.
-    RCLCPP_WARN(get_logger(), "Goal for waypoint %zu was rejected", index_ + 1);
-    GoalHandle::WrappedResult rejected;
-    rejected.code = rclcpp_action::ResultCode::ABORTED;
-    onResult(rejected);
+    // Nav2 refuses goals while it is starting up or inactive. That says nothing
+    // about the waypoint, so try again later without using up a retry.
+    RCLCPP_WARN_THROTTLE(
+      get_logger(), *get_clock(), 10000,
+      "Nav2 rejected the goal for waypoint %zu (is it active?), trying again every %.1f s",
+      index_ + 1, retry_delay_);
+    scheduleGoal(retryDelay());
     return;
   }
   active_goal_ = handle;
@@ -218,7 +235,7 @@ void MissionManagerNode::onResult(const GoalHandle::WrappedResult & result)
         RCLCPP_WARN(
           get_logger(), "Waypoint %zu aborted, retrying (%d/%d)", index_ + 1, retries_,
           max_retries_);
-        sendCurrentGoal();
+        scheduleGoal(retryDelay());
       } else {
         RCLCPP_ERROR(
           get_logger(), "Waypoint %zu aborted %d times, skipping it", index_ + 1,
@@ -258,7 +275,7 @@ void MissionManagerNode::advance()
   retries_ = 0;
   ++index_;
   if (index_ < waypoints_.size()) {
-    sendCurrentGoal();
+    scheduleGoal(0s);
     return;
   }
 
@@ -269,7 +286,7 @@ void MissionManagerNode::advance()
 
   if (loop_ && (max_loops_ == 0 || loops_done_ < max_loops_)) {
     index_ = 0;
-    sendCurrentGoal();
+    scheduleGoal(0s);
   } else {
     finished_ = true;
     RCLCPP_INFO(get_logger(), "Patrol finished");

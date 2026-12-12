@@ -11,6 +11,7 @@ mission_manager:
                  4.2, -3.0,  1.57,   # south-east, behind the table
                  0.0,  0.0,  0.0 ]   # back to the start
     max_retries: 2          # extra attempts after an ABORTED goal before skipping
+    retry_delay: 1.0        # seconds to wait before sending a goal again
     occupied_radius: 0.30   # after an abort, skip at once if an obstacle is this close (m) to
                             # the waypoint; 0.30 = the robot's longest reach. 0 = always retry
     loop: true              # start again from the first waypoint when done

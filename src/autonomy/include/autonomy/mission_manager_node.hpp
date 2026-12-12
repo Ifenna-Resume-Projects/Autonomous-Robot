@@ -1,6 +1,7 @@
 #ifndef AUTONOMY__MISSION_MANAGER_NODE_HPP_
 #define AUTONOMY__MISSION_MANAGER_NODE_HPP_
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -51,7 +52,12 @@ public:
   ~MissionManagerNode() override;
 
 private:
-  void waitForServer();
+  // Send the current waypoint after `delay`. Action callbacks must use this and
+  // never send a goal themselves: rclcpp_action holds a lock while it runs the
+  // goal-response callback, and sending a goal needs the same lock.
+  void scheduleGoal(std::chrono::nanoseconds delay);
+  void trySendGoal();
+  std::chrono::nanoseconds retryDelay() const;
   void sendCurrentGoal();
   void onGoalResponse(const GoalHandle::SharedPtr & handle);
   void onFeedback(
@@ -66,6 +72,7 @@ private:
   std::vector<Waypoint> waypoints_;
   std::string frame_id_;
   int max_retries_;
+  double retry_delay_;                // seconds to wait before sending a goal again
   bool loop_;
   int max_loops_;                     // 0 = patrol forever when loop_ is true
   double feedback_log_period_;
@@ -84,7 +91,7 @@ private:
   GoalHandle::SharedPtr active_goal_;
   rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr costmap_sub_;
   nav_msgs::msg::OccupancyGrid::ConstSharedPtr costmap_;
-  rclcpp::TimerBase::SharedPtr wait_timer_;
+  rclcpp::TimerBase::SharedPtr goal_timer_;
   rclcpp::PreShutdownCallbackHandle pre_shutdown_handle_;
 };
 
