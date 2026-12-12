@@ -28,7 +28,7 @@ endif()
 
 # Install launch files
 install(
-  DIRECTORY launch
+  DIRECTORY launch worlds config
   DESTINATION share/${PROJECT_NAME}
 )
 
