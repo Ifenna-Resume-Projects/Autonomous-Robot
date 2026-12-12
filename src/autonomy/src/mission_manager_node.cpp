@@ -1,0 +1,224 @@
+#include "autonomy/mission_manager_node.hpp"
+
+#include <chrono>
+#include <functional>
+#include <stdexcept>
+#include <utility>
+
+#include "tf2/LinearMath/Quaternion.hpp"
+
+namespace autonomy
+{
+
+using namespace std::chrono_literals;
+
+std::vector<Waypoint> parseWaypoints(const std::vector<double> & flat)
+{
+  if (flat.empty() || flat.size() % 3 != 0) {
+    throw std::invalid_argument(
+            "waypoints must be a non-empty list of [x, y, yaw] triples, got " +
+            std::to_string(flat.size()) + " numbers");
+  }
+  std::vector<Waypoint> out;
+  out.reserve(flat.size() / 3);
+  for (std::size_t i = 0; i < flat.size(); i += 3) {
+    out.push_back({flat[i], flat[i + 1], flat[i + 2]});
+  }
+  return out;
+}
+
+geometry_msgs::msg::PoseStamped makePose(const Waypoint & wp, const std::string & frame_id)
+{
+  geometry_msgs::msg::PoseStamped pose;
+  pose.header.frame_id = frame_id;
+  pose.pose.position.x = wp.x;
+  pose.pose.position.y = wp.y;
+
+  // A rotation of yaw about z as a unit quaternion is
+  // (x, y, z, w) = (0, 0, sin(yaw/2), cos(yaw/2)); setRPY does exactly this.
+  tf2::Quaternion q;
+  q.setRPY(0.0, 0.0, wp.yaw);
+  pose.pose.orientation.x = q.x();
+  pose.pose.orientation.y = q.y();
+  pose.pose.orientation.z = q.z();
+  pose.pose.orientation.w = q.w();
+  return pose;
+}
+
+MissionManagerNode::MissionManagerNode(const rclcpp::NodeOptions & options)
+: rclcpp::Node("mission_manager", options)
+{
+  waypoints_ = parseWaypoints(declare_parameter<std::vector<double>>("waypoints"));
+  frame_id_ = declare_parameter<std::string>("frame_id", "map");
+  max_retries_ = declare_parameter<int>("max_retries", 2);
+  loop_ = declare_parameter<bool>("loop", true);
+  max_loops_ = declare_parameter<int>("max_loops", 0);
+  feedback_log_period_ = declare_parameter<double>("feedback_log_period", 2.0);
+
+  client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
+
+  // Ctrl-C: rclcpp shuts the context down, after which nothing can be sent.
+  // A pre-shutdown callback runs just before that, while a cancel request can
+  // still go out, so the robot does not keep driving to its last goal.
+  pre_shutdown_handle_ = get_node_base_interface()->get_context()->add_pre_shutdown_callback(
+    [this]() {cancelActiveGoal();});
+
+  RCLCPP_INFO(
+    get_logger(), "Loaded %zu waypoints in '%s' (max_retries=%d, loop=%s, max_loops=%d)",
+    waypoints_.size(), frame_id_.c_str(), max_retries_, loop_ ? "true" : "false", max_loops_);
+
+  // Do not block the constructor (it may run inside a component container):
+  // check once a second whether Nav2's action server is up.
+  wait_timer_ = create_wall_timer(1s, [this]() {waitForServer();});
+}
+
+MissionManagerNode::~MissionManagerNode()
+{
+  get_node_base_interface()->get_context()->remove_pre_shutdown_callback(pre_shutdown_handle_);
+}
+
+void MissionManagerNode::waitForServer()
+{
+  if (!client_->action_server_is_ready()) {
+    RCLCPP_INFO_THROTTLE(
+      get_logger(), *get_clock(), 10000, "Waiting for the navigate_to_pose action server...");
+    return;
+  }
+  wait_timer_->cancel();
+  RCLCPP_INFO(get_logger(), "navigate_to_pose is available, starting patrol");
+  sendCurrentGoal();
+}
+
+void MissionManagerNode::sendCurrentGoal()
+{
+  const Waypoint & wp = waypoints_[index_];
+  NavigateToPose::Goal goal;
+  goal.pose = makePose(wp, frame_id_);
+  goal.pose.header.stamp = now();
+
+  const std::string retry_note = retries_ > 0 ? " (retry " + std::to_string(retries_) + ")" : "";
+  RCLCPP_INFO(
+    get_logger(), "Waypoint %zu/%zu -> (%.2f, %.2f, yaw %.2f)%s", index_ + 1, waypoints_.size(),
+    wp.x, wp.y, wp.yaw, retry_note.c_str());
+
+  rclcpp_action::Client<NavigateToPose>::SendGoalOptions options;
+  options.goal_response_callback =
+    [this](const GoalHandle::SharedPtr & handle) {onGoalResponse(handle);};
+  options.feedback_callback =
+    [this](GoalHandle::SharedPtr handle,
+      const std::shared_ptr<const NavigateToPose::Feedback> feedback) {
+      onFeedback(std::move(handle), feedback);
+    };
+  options.result_callback =
+    [this](const GoalHandle::WrappedResult & result) {onResult(result);};
+
+  client_->async_send_goal(goal, options);
+}
+
+void MissionManagerNode::onGoalResponse(const GoalHandle::SharedPtr & handle)
+{
+  if (!handle) {
+    // Nav2 refused the goal (for example, it is not active yet): treat it like
+    // an abort so the retry/skip logic applies.
+    RCLCPP_WARN(get_logger(), "Goal for waypoint %zu was rejected", index_ + 1);
+    GoalHandle::WrappedResult rejected;
+    rejected.code = rclcpp_action::ResultCode::ABORTED;
+    onResult(rejected);
+    return;
+  }
+  active_goal_ = handle;
+}
+
+void MissionManagerNode::onFeedback(
+  GoalHandle::SharedPtr /*handle*/,
+  const std::shared_ptr<const NavigateToPose::Feedback> feedback)
+{
+  RCLCPP_INFO_THROTTLE(
+    get_logger(), *get_clock(), static_cast<int64_t>(feedback_log_period_ * 1000.0),
+    "Waypoint %zu: %.2f m to go, %d recoveries, %.1f s elapsed", index_ + 1,
+    feedback->distance_remaining, feedback->number_of_recoveries,
+    rclcpp::Duration(feedback->navigation_time).seconds());
+}
+
+void MissionManagerNode::onResult(const GoalHandle::WrappedResult & result)
+{
+  active_goal_.reset();
+  if (finished_ || !rclcpp::ok()) {
+    return;
+  }
+
+  switch (result.code) {
+    case rclcpp_action::ResultCode::SUCCEEDED:
+      RCLCPP_INFO(get_logger(), "Reached waypoint %zu", index_ + 1);
+      ++succeeded_;
+      advance();
+      return;
+
+    case rclcpp_action::ResultCode::ABORTED:
+      if (retries_ < max_retries_) {
+        ++retries_;
+        RCLCPP_WARN(
+          get_logger(), "Waypoint %zu aborted, retrying (%d/%d)", index_ + 1, retries_,
+          max_retries_);
+        sendCurrentGoal();
+      } else {
+        RCLCPP_ERROR(
+          get_logger(), "Waypoint %zu aborted %d times, skipping it", index_ + 1,
+          retries_ + 1);
+        ++skipped_;
+        advance();
+      }
+      return;
+
+    case rclcpp_action::ResultCode::CANCELED:
+      // Someone else (RViz, the command line) cancelled our goal: stop rather
+      // than fight them.
+      RCLCPP_WARN(get_logger(), "Waypoint %zu was cancelled externally; patrol paused",
+        index_ + 1);
+      finished_ = true;
+      return;
+
+    default:
+      RCLCPP_ERROR(get_logger(), "Unknown result code for waypoint %zu, skipping", index_ + 1);
+      ++skipped_;
+      advance();
+      return;
+  }
+}
+
+void MissionManagerNode::advance()
+{
+  retries_ = 0;
+  ++index_;
+  if (index_ < waypoints_.size()) {
+    sendCurrentGoal();
+    return;
+  }
+
+  ++loops_done_;
+  RCLCPP_INFO(
+    get_logger(), "Patrol loop %d complete: %d reached, %d skipped", loops_done_, succeeded_,
+    skipped_);
+
+  if (loop_ && (max_loops_ == 0 || loops_done_ < max_loops_)) {
+    index_ = 0;
+    sendCurrentGoal();
+  } else {
+    finished_ = true;
+    RCLCPP_INFO(get_logger(), "Patrol finished");
+  }
+}
+
+void MissionManagerNode::cancelActiveGoal()
+{
+  finished_ = true;
+  if (client_ && active_goal_) {
+    RCLCPP_INFO(get_logger(), "Shutting down: cancelling the active navigation goal");
+    client_->async_cancel_all_goals();
+  }
+}
+
+}  // namespace autonomy
+
+#include "rclcpp_components/register_node_macro.hpp"
+RCLCPP_COMPONENTS_REGISTER_NODE(autonomy::MissionManagerNode)
