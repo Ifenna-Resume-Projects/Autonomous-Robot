@@ -8,6 +8,7 @@
 
 #include "geometry_msgs/msg/pose_stamped.hpp"
 #include "nav2_msgs/action/navigate_to_pose.hpp"
+#include "nav_msgs/msg/occupancy_grid.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rclcpp_action/rclcpp_action.hpp"
 
@@ -31,9 +32,15 @@ std::vector<Waypoint> parseWaypoints(const std::vector<double> & flat);
 // (rotation about the vertical axis only).
 geometry_msgs::msg::PoseStamped makePose(const Waypoint & wp, const std::string & frame_id);
 
+// True if the costmap has a lethal cell (value 100: an actual obstacle, not just
+// the inflated area around one) within `radius` metres of (x, y). Cells outside
+// the grid are ignored.
+bool isOccupied(const nav_msgs::msg::OccupancyGrid & costmap, double x, double y, double radius);
+
 // Patrol manager: sends NavigateToPose goals to Nav2's bt_navigator one at a
 // time, retries a waypoint whose goal is ABORTED up to max_retries times,
-// then skips it, and cancels the active goal when ROS shuts down.
+// then skips it (straight away if the costmap shows an obstacle standing on
+// it), and cancels the active goal when ROS shuts down.
 class MissionManagerNode : public rclcpp::Node
 {
 public:
@@ -53,6 +60,7 @@ private:
   void onResult(const GoalHandle::WrappedResult & result);
   void advance();       // move on to the next waypoint (or the next loop)
   void cancelActiveGoal();
+  bool currentWaypointOccupied() const;
 
   // Parameters
   std::vector<Waypoint> waypoints_;
@@ -61,6 +69,8 @@ private:
   bool loop_;
   int max_loops_;                     // 0 = patrol forever when loop_ is true
   double feedback_log_period_;
+
+  double occupied_radius_;            // 0 = never check the costmap
 
   // Progress
   std::size_t index_{0};
@@ -72,6 +82,8 @@ private:
 
   rclcpp_action::Client<NavigateToPose>::SharedPtr client_;
   GoalHandle::SharedPtr active_goal_;
+  rclcpp::Subscription<nav_msgs::msg::OccupancyGrid>::SharedPtr costmap_sub_;
+  nav_msgs::msg::OccupancyGrid::ConstSharedPtr costmap_;
   rclcpp::TimerBase::SharedPtr wait_timer_;
   rclcpp::PreShutdownCallbackHandle pre_shutdown_handle_;
 };
