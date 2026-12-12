@@ -8,3 +8,14 @@ pointcloud_filter_component:
     min_range: 0.25                 # metres, horizontal from the robot centre
     max_range: 4.0                  # depth noise grows with distance
     voxel_leaf_size: 0.04           # 4 cm cubes
+
+# Robot outline seen from above, in base_frame (metres). Scan readings inside
+# it are the robot itself. 2 cm wider than the Nav2 footprint at the back and
+# sides for sensor noise; nothing extra at the front, where obstacles matter.
+scan_self_filter:
+  ros__parameters:
+    base_frame: "base_footprint"
+    min_x: -0.32
+    max_x: 0.17
+    min_y: -0.21
+    max_y: 0.21

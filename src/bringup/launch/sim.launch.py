@@ -18,6 +18,8 @@ def generate_launch_description():
     world_file = PathJoinSubstitution([bringup, 'worlds', 'obstacle_course.sdf'])
     bridge_file = PathJoinSubstitution([bringup, 'config', 'gz_bridge.yaml'])
     xacro_file = PathJoinSubstitution([description, 'urdf', 'urdf.xacro'])
+    perception_file = PathJoinSubstitution(
+        [FindPackageShare('perception'), 'config', 'perception_params.yaml'])
     ekf_file = PathJoinSubstitution([navigation, 'config', 'ekf.yaml'])
 
     # headless:=true runs Gazebo without a window (server only). The sensors
@@ -79,6 +81,17 @@ def generate_launch_description():
         output='screen',
     )
 
+    # 6. Remove the LiDAR beams that hit the robot's own wheels:
+    #    /scan_raw -> /scan. Started here so every user of the simulator
+    #    (SLAM, Nav2, RViz) gets a clean /scan.
+    scan_self_filter = Node(
+        package='perception',
+        executable='scan_self_filter_node',
+        name='scan_self_filter',
+        parameters=[perception_file, {'use_sim_time': True}],
+        output='screen',
+    )
+
     return LaunchDescription([
         DeclareLaunchArgument('headless', default_value='false',
                               description='Run Gazebo without its window'),
@@ -87,4 +100,5 @@ def generate_launch_description():
         spawn_robot,
         bridge,
         ekf,
+        scan_self_filter,
     ])

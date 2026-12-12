@@ -40,8 +40,9 @@
   gz_type_name: "gz.msgs.Model"
   direction: GZ_TO_ROS
 
-# 2D LiDAR scan
-- ros_topic_name: "/scan"
+# 2D LiDAR scan, including the beams that hit the robot's own wheels.
+# perception's scan_self_filter removes those and publishes the clean /scan.
+- ros_topic_name: "/scan_raw"
   gz_topic_name: "/scan"
   ros_type_name: "sensor_msgs/msg/LaserScan"
   gz_type_name: "gz.msgs.LaserScan"

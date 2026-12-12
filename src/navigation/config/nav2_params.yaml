@@ -16,7 +16,7 @@ amcl:
     scan_topic: scan
     robot_model_type: "nav2_amcl::DifferentialMotionModel"
     laser_model_type: "likelihood_field"
-    laser_min_range: -1.0          # -1 = use the scan's range_min (0.30 m)
+    laser_min_range: -1.0          # -1 = use the scan's range_min (0.12 m)
     laser_max_range: 12.0
     max_beams: 60
     min_particles: 500
