@@ -1,0 +1,223 @@
+<?xml version="1.0"?>
+<!-- SDF is Gazebo's own file format for describing a world.
+     Your robot used URDF; the world uses SDF. -->
+<sdf version="1.9">
+
+  <!-- Everything lives inside one "world" -->
+  <world name="obstacle_course">
+
+    <!-- PHYSICS: how often the simulator calculates a step.
+         0.004 s = 250 steps per second. Smaller is more accurate but slower. -->
+    <physics name="default_physics" type="ignored">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor> <!-- 1.0 = run at real-world speed -->
+    </physics>
+
+    <!-- SYSTEM PLUGINS: Gazebo is made of small add-ons. Without these,
+         nothing happens, so each one has a job. -->
+
+    <!-- Moves things, applies gravity, handles collisions -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+
+    <!-- Lets other programs send commands to the world, such as "spawn a robot" -->
+    <plugin filename="gz-sim-user-commands-system"
+            name="gz::sim::systems::UserCommands"/>
+
+    <!-- Sends the world's state to the Gazebo window so you can see it -->
+    <plugin filename="gz-sim-scene-broadcaster-system"
+            name="gz::sim::systems::SceneBroadcaster"/>
+
+    <!-- Runs the LiDAR and camera. Without this, your sensors publish nothing.
+         ogre2 is the graphics engine used to "see" the world. -->
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- Runs the IMU sensor -->
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+
+    <!-- LIGHT: the sun. Needed for the camera and for the window. -->
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>              <!-- x y z roll pitch yaw -->
+      <diffuse>0.9 0.9 0.9 1</diffuse>       <!-- main light colour -->
+      <specular>0.2 0.2 0.2 1</specular>     <!-- shininess colour -->
+      <direction>-0.5 0.1 -0.9</direction>   <!-- which way the light points -->
+    </light>
+
+    <!-- FLOOR: a flat, fixed surface. "static" means it never moves. -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <!-- A collision shape makes the floor solid -->
+        <collision name="collision">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+        </collision>
+        <!-- A visual shape makes it visible -->
+        <visual name="visual">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+          <material>
+            <ambient>0.7 0.7 0.7 1</ambient>
+            <diffuse>0.7 0.7 0.7 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- WALLS: a 10 m x 10 m room, 1 m tall.
+         Each wall is a box. size = length width height.
+         pose = x y z of the box centre, so z = 0.5 puts it on the floor. -->
+    <model name="walls">
+      <static>true</static>
+      <link name="link">
+        <!-- North wall (y = +5) -->
+        <collision name="north_c">
+          <pose>0 5 0.5 0 0 0</pose>
+          <geometry><box><size>10.2 0.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="north_v">
+          <pose>0 5 0.5 0 0 0</pose>
+          <geometry><box><size>10.2 0.2 1.0</size></box></geometry>
+          <material><ambient>0.8 0.8 0.7 1</ambient><diffuse>0.8 0.8 0.7 1</diffuse></material>
+        </visual>
+
+        <!-- South wall (y = -5) -->
+        <collision name="south_c">
+          <pose>0 -5 0.5 0 0 0</pose>
+          <geometry><box><size>10.2 0.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="south_v">
+          <pose>0 -5 0.5 0 0 0</pose>
+          <geometry><box><size>10.2 0.2 1.0</size></box></geometry>
+          <material><ambient>0.8 0.8 0.7 1</ambient><diffuse>0.8 0.8 0.7 1</diffuse></material>
+        </visual>
+
+        <!-- East wall (x = +5) -->
+        <collision name="east_c">
+          <pose>5 0 0.5 0 0 0</pose>
+          <geometry><box><size>0.2 10.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="east_v">
+          <pose>5 0 0.5 0 0 0</pose>
+          <geometry><box><size>0.2 10.2 1.0</size></box></geometry>
+          <material><ambient>0.8 0.8 0.7 1</ambient><diffuse>0.8 0.8 0.7 1</diffuse></material>
+        </visual>
+
+        <!-- West wall (x = -5) -->
+        <collision name="west_c">
+          <pose>-5 0 0.5 0 0 0</pose>
+          <geometry><box><size>0.2 10.2 1.0</size></box></geometry>
+        </collision>
+        <visual name="west_v">
+          <pose>-5 0 0.5 0 0 0</pose>
+          <geometry><box><size>0.2 10.2 1.0</size></box></geometry>
+          <material><ambient>0.8 0.8 0.7 1</ambient><diffuse>0.8 0.8 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- LOW BLOCK 1: 0.18 m tall. Your LiDAR scans at 0.12 m, so it hits this.
+         (The plan said 0.10 m, which would pass underneath the scan.)
+         The box centre is at z = 0.09, half its height, so it sits on the floor. -->
+    <model name="low_block_1">
+      <static>true</static>
+      <pose>2 1 0.09 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.5 0.5 0.18</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.5 0.5 0.18</size></box></geometry>
+          <material><ambient>0.9 0.3 0.2 1</ambient><diffuse>0.9 0.3 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- LOW BLOCK 2: a second one, on the other side of the room -->
+    <model name="low_block_2">
+      <static>true</static>
+      <pose>-2 -2 0.09 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry><box><size>0.6 0.4 0.18</size></box></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.6 0.4 0.18</size></box></geometry>
+          <material><ambient>0.9 0.3 0.2 1</ambient><diffuse>0.9 0.3 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- OVERHANG TABLE: a slab held up by four thin legs.
+         The slab spans z = 0.35 to 0.45 (centre 0.40, thickness 0.10), leaving
+         0.35 m of clearance underneath. The camera sees the slab,
+         while the LiDAR only sees the thin legs. The robot's mast is about
+         0.44 m tall, so the robot cannot drive under it and must go around.
+         Legs are 0.35 m tall, centred at z = 0.175. -->
+    <model name="overhang_table">
+      <static>true</static>
+      <pose>3 -1.5 0 0 0 0</pose>
+      <link name="link">
+        <!-- Tabletop -->
+        <collision name="top_c">
+          <pose>0 0 0.40 0 0 0</pose>
+          <geometry><box><size>1.2 0.8 0.10</size></box></geometry>
+        </collision>
+        <visual name="top_v">
+          <pose>0 0 0.40 0 0 0</pose>
+          <geometry><box><size>1.2 0.8 0.10</size></box></geometry>
+          <material><ambient>0.5 0.35 0.2 1</ambient><diffuse>0.5 0.35 0.2 1</diffuse></material>
+        </visual>
+
+        <!-- Leg 1 (front left) -->
+        <collision name="leg1_c">
+          <pose>0.55 0.35 0.175 0 0 0</pose>
+          <geometry><box><size>0.05 0.05 0.35</size></box></geometry>
+        </collision>
+        <visual name="leg1_v">
+          <pose>0.55 0.35 0.175 0 0 0</pose>
+          <geometry><box><size>0.05 0.05 0.35</size></box></geometry>
+          <material><ambient>0.3 0.2 0.1 1</ambient><diffuse>0.3 0.2 0.1 1</diffuse></material>
+        </visual>
+
+        <!-- Leg 2 (front right) -->
+        <collision name="leg2_c">
+          <pose>0.55 -0.35 0.175 0 0 0</pose>
+          <geometry><box><size>0.05 0.05 0.35</size></box></geometry>
+        </collision>
+        <visual name="leg2_v">
+          <pose>0.55 -0.35 0.175 0 0 0</pose>
+          <geometry><box><size>0.05 0.05 0.35</size></box></geometry>
+          <material><ambient>0.3 0.2 0.1 1</ambient><diffuse>0.3 0.2 0.1 1</diffuse></material>
+        </visual>
+
+        <!-- Leg 3 (back left) -->
+        <collision name="leg3_c">
+          <pose>-0.55 0.35 0.175 0 0 0</pose>
+          <geometry><box><size>0.05 0.05 0.35</size></box></geometry>
+        </collision>
+        <visual name="leg3_v">
+          <pose>-0.55 0.35 0.175 0 0 0</pose>
+          <geometry><box><size>0.05 0.05 0.35</size></box></geometry>
+          <material><ambient>0.3 0.2 0.1 1</ambient><diffuse>0.3 0.2 0.1 1</diffuse></material>
+        </visual>
+
+        <!-- Leg 4 (back right) -->
+        <collision name="leg4_c">
+          <pose>-0.55 -0.35 0.175 0 0 0</pose>
+          <geometry><box><size>0.05 0.05 0.35</size></box></geometry>
+        </collision>
+        <visual name="leg4_v">
+          <pose>-0.55 -0.35 0.175 0 0 0</pose>
+          <geometry><box><size>0.05 0.05 0.35</size></box></geometry>
+          <material><ambient>0.3 0.2 0.1 1</ambient><diffuse>0.3 0.2 0.1 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>
