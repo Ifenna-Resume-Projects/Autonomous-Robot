@@ -16,6 +16,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/laser_scan.hpp"
 
+using navigation::isTooClose;
 using navigation::minRangeInArc;
 using sensor_msgs::msg::LaserScan;
 
@@ -81,6 +82,20 @@ TEST(MinRangeInArc, ArcEdgeIsInclusive)
   EXPECT_NEAR(minRangeInArc(scan, kThirtyDeg + 1e-6), 1.0, 1e-6);
 }
 
+TEST(IsTooClose, TripsAtMinButClearsOnlyAboveClearDistance)
+{
+  EXPECT_FALSE(isTooClose(false, 0.45, 0.40, 0.50));   // not tripped yet
+  EXPECT_TRUE(isTooClose(false, 0.39, 0.40, 0.50));    // trips
+  EXPECT_TRUE(isTooClose(true, 0.45, 0.40, 0.50));     // same 0.45, stays tripped
+  EXPECT_FALSE(isTooClose(true, 0.51, 0.40, 0.50));    // clears
+}
+
+TEST(IsTooClose, NothingInViewClearsAndBadClearDistanceIsIgnored)
+{
+  EXPECT_FALSE(isTooClose(true, std::numeric_limits<double>::infinity(), 0.40, 0.50));
+  EXPECT_FALSE(isTooClose(true, 0.41, 0.40, 0.10));    // clear < min: use min
+}
+
 // ---- The plugin as bt_navigator uses it ----
 
 class PluginTest : public ::testing::Test
@@ -133,6 +148,14 @@ TEST_F(PluginTest, LoadsFromSharedLibraryAndReactsToScans)
   LaserScan blocked = makeScan(5.0f);
   blocked.ranges[beam(5)] = 0.35f;   // 0.35 m ahead: closer than 0.40
   EXPECT_EQ(tick_until(blocked, BT::NodeStatus::SUCCESS), BT::NodeStatus::SUCCESS);
+
+  LaserScan between = makeScan(5.0f);
+  between.ranges[beam(5)] = 0.45f;   // past 0.40 but not past 0.50: still tripped
+  for (int i = 0; i < 5; ++i) {
+    pub->publish(between);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    EXPECT_EQ(tree.tickOnce(), BT::NodeStatus::SUCCESS);
+  }
 
   LaserScan clear = makeScan(5.0f);
   clear.ranges[beam(90)] = 0.35f;    // same distance but to the side: ignored

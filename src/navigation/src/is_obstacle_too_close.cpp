@@ -1,6 +1,7 @@
 #include "navigation/is_obstacle_too_close.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -24,6 +25,15 @@ double minRangeInArc(const sensor_msgs::msg::LaserScan & scan, double half_angle
     closest = std::min(closest, r);
   }
   return closest;
+}
+
+bool isTooClose(
+  bool was_too_close, double range, double min_distance, double clear_distance)
+{
+  // max(): a clear_distance below min_distance would make no sense, so ignore it.
+  const double limit =
+    was_too_close ? std::max(min_distance, clear_distance) : min_distance;
+  return range < limit;
 }
 
 IsObstacleTooClose::IsObstacleTooClose(
@@ -64,8 +74,20 @@ BT::NodeStatus IsObstacleTooClose::tick()
   // Process any scans that arrived since the last tick.
   callback_group_executor_.spin_some();
 
+  // First tick only: wait briefly for a scan (the LiDAR sends one every 0.1 s)
+  // instead of reporting "clear" without having looked.
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+  while (!scan_received_ && !waited_for_first_scan_ &&
+    std::chrono::steady_clock::now() < deadline)
+  {
+    callback_group_executor_.spin_once(std::chrono::milliseconds(50));
+  }
+  waited_for_first_scan_ = true;
+
   double min_distance = 0.40;
   getInput("min_distance", min_distance);
+  double clear_distance = 0.50;
+  getInput("clear_distance", clear_distance);
 
   if (!scan_received_) {
     RCLCPP_WARN_THROTTLE(
@@ -74,10 +96,12 @@ BT::NodeStatus IsObstacleTooClose::tick()
     return BT::NodeStatus::FAILURE;
   }
 
-  if (min_range_ < min_distance) {
+  too_close_ = isTooClose(too_close_, min_range_, min_distance, clear_distance);
+  if (too_close_) {
     RCLCPP_WARN_THROTTLE(
       node_->get_logger(), *node_->get_clock(), 1000,
-      "IsObstacleTooClose: obstacle %.2f m ahead (< %.2f m)", min_range_, min_distance);
+      "IsObstacleTooClose: obstacle %.2f m ahead (trips below %.2f m, clears above %.2f m)",
+      min_range_, min_distance, clear_distance);
     return BT::NodeStatus::SUCCESS;
   }
   return BT::NodeStatus::FAILURE;
