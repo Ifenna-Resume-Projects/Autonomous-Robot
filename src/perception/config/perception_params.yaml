@@ -1,0 +1,10 @@
+# Parameters for perception::PointCloudFilterComponent.
+# The top-level key must match the node name given in perception.launch.py.
+pointcloud_filter_component:
+  ros__parameters:
+    target_frame: "base_footprint"  # floor-level frame: z = 0 is the ground
+    min_z: 0.05                     # ignore points within 5 cm of the floor
+    max_z: 1.80                     # ignore anything above robot-relevant height
+    min_range: 0.25                 # metres, horizontal from the robot centre
+    max_range: 4.0                  # depth noise grows with distance
+    voxel_leaf_size: 0.04           # 4 cm cubes
