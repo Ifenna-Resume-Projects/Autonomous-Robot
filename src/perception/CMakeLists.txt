@@ -57,6 +57,12 @@ if(BUILD_TESTING)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+
+  # Each ROS-using test runs on its own DDS domain (ament_cmake_ros), so it
+  # cannot see or disturb a robot running on the same machine.
+  find_package(ament_cmake_ros REQUIRED)
+  ament_add_ros_isolated_gtest(test_pointcloud_filter test/test_pointcloud_filter.cpp)
+  target_link_libraries(test_pointcloud_filter pointcloud_filter_component)
 endif()
 
 # --- Install rules (all before ament_package) ---

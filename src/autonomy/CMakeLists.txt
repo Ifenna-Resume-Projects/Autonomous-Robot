@@ -50,6 +50,14 @@ if(BUILD_TESTING)
   set(ament_cmake_copyright_FOUND TRUE)
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_mission_manager test/test_mission_manager.cpp)
+  target_link_libraries(test_mission_manager mission_manager_component)
+
+  # Integration test: Nav2 (navigation package) must reach "active".
+  find_package(launch_testing_ament_cmake REQUIRED)
+  add_launch_test(test/test_navigation_lifecycle.py TIMEOUT 180)
 endif()
 
 # --- Install rules ---

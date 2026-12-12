@@ -1,4 +1,5 @@
-"""Online asynchronous SLAM with slam_toolbox.
+"""
+Online asynchronous SLAM with slam_toolbox.
 
 slam_toolbox is a lifecycle node: it starts "unconfigured" and must be
 configured, then activated, before it publishes /map and map -> odom.

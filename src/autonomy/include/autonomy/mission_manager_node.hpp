@@ -47,7 +47,8 @@ private:
   void waitForServer();
   void sendCurrentGoal();
   void onGoalResponse(const GoalHandle::SharedPtr & handle);
-  void onFeedback(GoalHandle::SharedPtr handle,
+  void onFeedback(
+    GoalHandle::SharedPtr handle,
     const std::shared_ptr<const NavigateToPose::Feedback> feedback);
   void onResult(const GoalHandle::WrappedResult & result);
   void advance();       // move on to the next waypoint (or the next loop)
