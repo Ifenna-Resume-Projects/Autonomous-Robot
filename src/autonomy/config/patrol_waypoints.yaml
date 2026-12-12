@@ -1,0 +1,16 @@
+# Patrol route for autonomy::MissionManagerNode, in the map frame.
+# ROS 2 parameters cannot hold a list of lists, so the route is one flat list
+# of [x, y, yaw] triples: metres, metres, radians (0 = facing +x, 1.57 = +y).
+mission_manager:
+  ros__parameters:
+    frame_id: "map"
+    waypoints: [ 3.5,  0.0,  1.57,   # east, between the low block and the table
+                 3.5,  3.5,  3.14,   # north-east corner
+                -3.5,  3.5, -1.57,   # north-west corner
+                -3.5, -3.5,  0.0,    # south-west corner, past the second low block
+                 4.2, -3.0,  1.57,   # south-east, behind the table
+                 0.0,  0.0,  0.0 ]   # back to the start
+    max_retries: 2          # extra attempts after an ABORTED goal before skipping
+    loop: true              # start again from the first waypoint when done
+    max_loops: 0            # 0 = patrol until stopped
+    feedback_log_period: 2.0  # seconds between progress log lines
