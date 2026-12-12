@@ -28,7 +28,7 @@ endif()
 
 # Install launch files
 install(
-  DIRECTORY launch config
+  DIRECTORY launch config maps
   DESTINATION share/${PROJECT_NAME}
 )
 
