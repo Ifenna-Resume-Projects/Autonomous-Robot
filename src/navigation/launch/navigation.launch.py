@@ -60,7 +60,9 @@ def generate_launch_description():
         nav2_node('nav2_controller', 'controller_server'),
         nav2_node('nav2_planner', 'planner_server'),
         nav2_node('nav2_behaviors', 'behavior_server'),
-        nav2_node('nav2_bt_navigator', 'bt_navigator'),
+        nav2_node('nav2_bt_navigator', 'bt_navigator',
+                  extra_params={'default_nav_to_pose_bt_xml': PathJoinSubstitution(
+                      [navigation, 'behavior_trees', 'navigate_with_proximity_guard.xml'])}),
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager_navigation', output='screen',
              parameters=[common, {'autostart': autostart,

@@ -1,0 +1,15 @@
+<!--
+  Custom Behavior Tree nodes provided by the navigation package, in the
+  TreeNodesModel format that Groot2 reads to show the node and its ports.
+  The node itself is compiled into libis_obstacle_too_close_bt_node.so and
+  loaded by bt_navigator through plugin_lib_names in nav2_params.yaml.
+-->
+<root BTCPP_format="4">
+  <TreeNodesModel>
+    <Condition ID="IsObstacleTooClose">
+      <input_port name="min_distance" default="0.40">Obstacle distance from the laser (m) that counts as too close</input_port>
+      <input_port name="scan_topic" default="/scan">LaserScan topic</input_port>
+      <input_port name="arc_half_angle" default="0.52">Half-width of the forward arc to check (rad)</input_port>
+    </Condition>
+  </TreeNodesModel>
+</root>

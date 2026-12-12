@@ -1,0 +1,74 @@
+<!--
+  Nav2's navigate_to_pose_w_replanning_and_recovery.xml (Jazzy) with a
+  proximity guard around path following.
+
+  GuardedFollowPath is a ReactiveSequence: on EVERY tick it re-checks
+  Inverter(IsObstacleTooClose) before ticking FollowPath. The moment an
+  obstacle is closer than min_distance in the forward arc, the inverter
+  fails, FollowPath is halted (the controller stops the robot) and the
+  RecoveryNode runs ProximityRecovery: clear the local costmap and back up.
+  ProximityRecovery is a ReactiveFallback so a new goal (GoalUpdated)
+  preempts the recovery, as in Nav2's own tree.
+
+  Each reactive node has exactly one child that can return RUNNING
+  (FollowPath / the BackUp sequence); BehaviorTree.CPP can reject reactive
+  nodes whose children take turns returning RUNNING.
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+            <Sequence>
+              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="3" name="FollowPathWithProximityGuard">
+          <ReactiveSequence name="GuardedFollowPath">
+            <Inverter>
+              <IsObstacleTooClose min_distance="0.40" scan_topic="/scan" arc_half_angle="0.52"/>
+            </Inverter>
+            <RecoveryNode number_of_retries="1" name="FollowPath">
+              <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+              <Sequence>
+                <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+                <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+              </Sequence>
+            </RecoveryNode>
+          </ReactiveSequence>
+          <ReactiveFallback name="ProximityRecovery">
+            <GoalUpdated/>
+            <Sequence name="BackAwayFromObstacle">
+              <ClearEntireCostmap name="ClearLocalCostmap-Proximity" service_name="local_costmap/clear_entirely_local_costmap"/>
+              <BackUp backup_dist="0.20" backup_speed="0.10" error_code_id="{backup_code_id}"/>
+            </Sequence>
+          </ReactiveFallback>
+        </RecoveryNode>
+      </PipelineSequence>
+      <Sequence>
+        <Fallback>
+          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+        </Fallback>
+        <ReactiveFallback name="RecoveryFallback">
+          <GoalUpdated/>
+          <RoundRobin name="RecoveryActions">
+            <Sequence name="ClearingActions">
+              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+            <Spin spin_dist="1.57" error_code_id="{spin_error_code}"/>
+            <Wait wait_duration="5.0"/>
+            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_code_id}"/>
+          </RoundRobin>
+        </ReactiveFallback>
+      </Sequence>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

@@ -65,6 +65,11 @@ bt_navigator:
     default_server_timeout: 20
     wait_for_service_timeout: 1000
     action_server_result_timeout: 900.0
+    # Custom BT node libraries, added to Nav2's built-in ones. The tree that
+    # uses IsObstacleTooClose (behavior_trees/navigate_with_proximity_guard.xml)
+    # is set as default_nav_to_pose_bt_xml by navigation.launch.py, because it
+    # needs an absolute path.
+    plugin_lib_names: ["is_obstacle_too_close_bt_node"]
     navigators: ["navigate_to_pose", "navigate_through_poses"]
     navigate_to_pose:
       plugin: "nav2_bt_navigator::NavigateToPoseNavigator"

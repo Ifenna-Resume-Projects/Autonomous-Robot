@@ -4,31 +4,66 @@ project(navigation)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-# find dependencies
+# --- Dependencies ---
 find_package(ament_cmake REQUIRED)
-# uncomment the following section in order to fill in
-# further dependencies manually.
-# find_package(<dependency> REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(behaviortree_cpp REQUIRED)
+
+# --- Custom Behavior Tree condition, loaded by bt_navigator at runtime ---
+# bt_navigator opens lib<name>.so for each entry in plugin_lib_names and calls
+# the BT_REGISTER_NODES function inside it, so this must be a SHARED library.
+add_library(is_obstacle_too_close_bt_node SHARED
+  src/is_obstacle_too_close.cpp
+)
+
+target_include_directories(is_obstacle_too_close_bt_node PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+
+ament_target_dependencies(is_obstacle_too_close_bt_node
+  rclcpp
+  sensor_msgs
+  behaviortree_cpp
+)
+
+# BT_PLUGIN_EXPORT makes BT_REGISTER_NODES define the exported
+# BT_RegisterNodesFromPlugin() entry point that the BT factory looks up.
+target_compile_definitions(is_obstacle_too_close_bt_node PRIVATE BT_PLUGIN_EXPORT)
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
-  # the following line skips the linter which checks for copyrights
-  # comment the line when a copyright and license is added to all source files
   set(ament_cmake_copyright_FOUND TRUE)
-  # the following line skips cpplint (only works in a git repo)
-  # comment the line when this package is in a git repo and when
-  # a copyright and license is added to all source files
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
 endif()
 
-# Install launch files
+# --- Install rules ---
+install(TARGETS is_obstacle_too_close_bt_node
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+
+install(DIRECTORY include/
+  DESTINATION include/${PROJECT_NAME}
+)
+
 install(
-  DIRECTORY launch config maps
+  DIRECTORY launch config maps behavior_trees
+  DESTINATION share/${PROJECT_NAME}
+)
+
+install(FILES bt_plugins.xml
   DESTINATION share/${PROJECT_NAME}
 )
 
