@@ -273,6 +273,109 @@ behavior_server:
     min_rotational_vel: 0.4
     rotational_acc_lim: 3.2
 
+# --- Safety layer between the servers above and the wheels ---
+# controller/behaviours -> cmd_vel_nav -> velocity_smoother -> cmd_vel_smoothed
+#   -> collision_monitor -> cmd_vel -> robot
+
+# Limits acceleration, so speed ramps instead of jumping.
+velocity_smoother:
+  ros__parameters:
+    smoothing_frequency: 20.0
+    scale_velocities: false
+    feedback: "OPEN_LOOP"           # ramp from the last command, not from odometry
+    max_velocity: [0.5, 0.0, 1.5]   # x (m/s), y, yaw (rad/s)
+    min_velocity: [-0.5, 0.0, -1.5]
+    max_accel: [1.0, 0.0, 3.2]      # m/s^2, -, rad/s^2
+    max_decel: [-1.5, 0.0, -3.2]    # brake harder than it accelerates
+    odom_topic: /odometry/filtered
+    odom_duration: 0.1
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 1.0           # no new command for this long = ramp to zero
+
+# Last check before the wheels. Reads the sensors directly, so it still works
+# if the costmaps, planner or behaviour tree are wrong. It also stops the robot
+# if a sensor goes silent for longer than source_timeout.
+collision_monitor:
+  ros__parameters:
+    base_frame_id: "base_footprint"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"
+    cmd_vel_out_topic: "cmd_vel"
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.2
+    source_timeout: 1.0
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons: ["DirectionalStop", "FrontSlowdown", "FootprintApproach"]
+    # Stop when something is close on the side the robot is moving toward. The
+    # zone depends on the commanded speed, so a wall in front blocks driving
+    # forward but not backing away from it.
+    # The front line is at x = 0.42 (0.25 m off the bumper) because the camera
+    # sees nothing closer than 0.3 m, i.e. x = 0.35. A stop line nearer than that
+    # lets a table edge vanish from view before it triggers (tested: it crashed).
+    DirectionalStop:
+      type: "velocity_polygon"
+      action_type: "stop"
+      min_points: 4
+      visualize: true
+      polygon_pub_topic: "polygon_stop"
+      enabled: true
+      holonomic: false
+      velocity_polygons: ["forward", "backward", "turning"]
+      forward:
+        points: "[[0.42, 0.19], [0.42, -0.19], [0.17, -0.19], [0.17, 0.19]]"
+        linear_min: 0.01
+        linear_max: 1.0
+        theta_min: -2.0
+        theta_max: 2.0
+      backward:
+        points: "[[-0.33, 0.19], [-0.33, -0.19], [-0.45, -0.19], [-0.45, 0.19]]"
+        linear_min: -1.0
+        linear_max: -0.01
+        theta_min: -2.0
+        theta_max: 2.0
+      # Turning on the spot: an always-empty zone inside the robot, because
+      # FootprintApproach already checks what the corners sweep through.
+      turning:
+        points: "[[0.05, 0.05], [0.05, -0.05], [-0.05, -0.05], [-0.05, 0.05]]"
+        linear_min: -0.01
+        linear_max: 0.01
+        theta_min: -2.0
+        theta_max: 2.0
+    # Something within 0.45 m of the front bumper: half speed.
+    FrontSlowdown:
+      type: "polygon"
+      points: "[[0.62, 0.22], [0.62, -0.22], [0.17, -0.22], [0.17, 0.22]]"
+      action_type: "slowdown"
+      slowdown_ratio: 0.5
+      min_points: 4
+      visualize: true
+      polygon_pub_topic: "polygon_slowdown"
+      enabled: true
+    # Simulate the current command forward; scale it down so a collision is
+    # always at least time_before_collision away. Unlike a "stop" zone, this
+    # still allows backing out when something is right in front.
+    FootprintApproach:
+      type: "polygon"
+      action_type: "approach"
+      footprint_topic: "/local_costmap/published_footprint"
+      time_before_collision: 1.0
+      simulation_time_step: 0.1
+      min_points: 4
+      visualize: false
+      enabled: true
+    observation_sources: ["scan", "points"]
+    scan:                           # low obstacles and walls
+      type: "scan"
+      topic: "/scan"
+      enabled: true
+    points:                         # tables and overhangs
+      type: "pointcloud"
+      topic: "/camera/obstacles_filtered"
+      min_height: 0.05
+      max_height: 1.80
+      enabled: true
+
 map_server:
   ros__parameters:
     yaml_filename: ""               # set by navigation.launch.py
