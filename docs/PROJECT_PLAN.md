@@ -2,7 +2,7 @@
 
 > Package names in this repo: `description`, `bringup`, `perception`,
 > `navigation`, `autonomy` (no `amr_` prefix). Robot model:
-> `src/description/urdf/urdf.xacro`. See CLAUDE.md for working rules.
+> `src/description/urdf/urdf.xacro`.
 
 ## Goal
 A C++-first differential-drive AMR in ROS 2 Jazzy + Gazebo Harmonic, using
